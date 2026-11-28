@@ -377,7 +377,7 @@
         }
 
         // ============================================
-        // ورود (فعلاً موقت، بعداً کامل بازنویسی می‌شه)
+        // ورود (با API جدید)
         // ============================================
         function setRole(role) {
             currentRole = role;
@@ -442,7 +442,6 @@
                     localStorage.setItem('authToken', data.token);
                     localStorage.setItem('currentUser', JSON.stringify(data.user));
 
-                    // هدایت بر اساس نقش
                     if (data.user.role === 'admin') {
                         window.location.href = 'admin.html';
                     } else if (data.user.role === 'teacher') {
@@ -481,7 +480,6 @@
             document.getElementById('guideModal').style.display = 'none';
         }
 
-        // چت‌بات (اگه chatbot.js لود شده)
         function openChatbot() {
             if (typeof window.openChatbot === 'function') {
                 window.openChatbot();
