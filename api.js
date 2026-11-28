@@ -1,42 +1,188 @@
-const API_BASE_URL = "https://code-pilot-5.onrender.com/api";
+// api.js — کلاینت API برای سامانه مدیریت مدرسه
+const API_BASE = "https://YOUR-APP.onrender.com/api";  // ← آدرس Render خودت رو بذار
+
+function getToken() {
+  return localStorage.getItem("authToken") || null;
+}
+
+function setToken(token) {
+  if (token) localStorage.setItem("authToken", token);
+  else localStorage.removeItem("authToken");
+}
 
 async function apiRequest(endpoint, method = "GET", body = null) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 60000);
+
   try {
-    const options = { method, headers: { "Content-Type": "application/json" } };
-    if (body) options.body = JSON.stringify(body);
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, options);
-    const data = await res.json();
-    if (!res.ok) return { ok: false, error: data.error || "خطا در ارتباط با سرور" };
+    const token = getToken();
+    const reqOptions = {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      signal: controller.signal,
+    };
+    if (body) reqOptions.body = JSON.stringify(body);
+
+    const res = await fetch(`${API_BASE}${endpoint}`, reqOptions);
+    const text = await res.text();
+
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        return { ok: false, error: "سرور در حال بیدار شدن است" };
+      }
+      return { ok: false, error: "پاسخ نامعتبر از سرور" };
+    }
+
+    if (!res.ok) {
+      return { ok: false, error: data.error || "خطا", status: res.status, data };
+    }
+
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, error: "خطا در شبکه: " + err.message };
+    if (err.name === "AbortError") return { ok: false, error: "سرور پاسخ نداد" };
+    return { ok: false, error: "خطای شبکه: " + err.message };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
-async function registerUser(name, phone, email, password) { return await apiRequest("/register", "POST", { name, phone, email, password }); }
-async function loginUser(loginValue, password) { return await apiRequest("/login", "POST", { loginValue, password }); }
-async function getAllUsers() { return await apiRequest("/admin/users"); }
-async function createCoinOrder(buyerId, buyerName, amount, label, trackingCode) { return await apiRequest("/orders", "POST", { buyerId, buyerName, amount, label, trackingCode }); }
-async function getAllOrders() { return await apiRequest("/admin/orders"); }
-async function approveCoinOrder(orderId) { return await apiRequest("/admin/approve", "POST", { orderId }); }
-async function deleteOrderAPI(orderId) { return await apiRequest("/admin/orders/delete", "POST", { orderId }); }
-async function deleteUserAPI(userId) { return await apiRequest("/admin/users/delete", "POST", { userId }); }
-async function saveProjectToDB(userId, name, html, css, js, date) { return await apiRequest("/projects", "POST", { userId, name, html, css, js, date }); }
-async function getUserProjects(userId) { return await apiRequest(`/projects/${userId}`); }
-async function submitReview(userId, userName, text, rating, date) { return await apiRequest("/reviews", "POST", { userId, userName, text, rating, date }); }
-async function getAllReviews() { return await apiRequest("/reviews"); }
-async function deleteReview(reviewId, userId, userRole) { return await apiRequest("/reviews/delete", "POST", { reviewId, userId, userRole }); }
-async function likeReviewAPI(reviewId, action) { return await apiRequest("/reviews/like", "POST", { reviewId, action }); }
-async function upgradeSubscription(userId, plan) { return await apiRequest("/subscribe", "POST", { userId, plan }); }
+// ===== Setup اولیه =====
+async function setupAdmin(ownerSecret, username, password, schoolName) {
+  return apiRequest("/setup/admin", "POST", { ownerSecret, username, password, schoolName });
+}
 
-// 👈 توابع جدید پیام‌ها
-async function sendMessageToUser(userId, text) { return await apiRequest("/admin/send-message", "POST", { userId, text }); }
-async function getUserMessages(userId) { return await apiRequest(`/messages/${userId}`); }
-async function markMessageAsRead(messageId) { return await apiRequest("/messages/read", "POST", { messageId }); }
-async function replyToAdmin(userId, text) { return await apiRequest("/messages/reply", "POST", { userId, text }); }
-async function deleteUserMessage(messageId) { return await apiRequest("/messages/delete", "POST", { messageId }); }
-async function getAllUserMessages() { return await apiRequest("/admin/messages"); }
-// توابع پیام‌رسان
-async function getChatHistory(userId) { return await apiRequest(`/messenger/history/${userId}`); }
-async function sendMessengerMessage(userId, sender, text) { return await apiRequest("/messenger/send", "POST", { userId, sender, text }); }
-async function getMessengerContacts() { return await apiRequest("/messenger/contacts"); }
+// ===== ورود =====
+async function loginAdmin(username, password) {
+  const res = await apiRequest("/login/admin", "POST", { username, password });
+  if (res.ok && res.data.token) setToken(res.data.token);
+  return res;
+}
+
+async function loginTeacher(username, password) {
+  const res = await apiRequest("/login/teacher", "POST", { username, password });
+  if (res.ok && res.data.token) setToken(res.data.token);
+  return res;
+}
+
+async function loginStudent(className, name, password) {
+  const res = await apiRequest("/login/student", "POST", { className, name, password });
+  if (res.ok && res.data.token) setToken(res.data.token);
+  return res;
+}
+
+function logout() {
+  setToken(null);
+  localStorage.removeItem("currentUser");
+  window.location.href = "index.html";
+}
+
+// ===== مدیر =====
+async function activateSubscription(code) {
+  return apiRequest("/admin/activate", "POST", { code });
+}
+async function getAllTeachers() {
+  return apiRequest("/admin/teachers");
+}
+async function createTeacher(username, password, schoolName) {
+  return apiRequest("/admin/teachers", "POST", { username, password, schoolName });
+}
+async function deleteTeacher(id) {
+  return apiRequest(`/admin/teachers/${id}`, "DELETE");
+}
+async function getAdminReport() {
+  return apiRequest("/admin/report");
+}
+
+// ===== معلم: کلاس‌ها =====
+async function getTeacherClasses() {
+  return apiRequest("/teacher/classes");
+}
+async function createClass(name, subject) {
+  return apiRequest("/teacher/classes", "POST", { name, subject });
+}
+async function deleteClass(id) {
+  return apiRequest(`/teacher/classes/${id}`, "DELETE");
+}
+
+// ===== معلم: دانش‌آموزان =====
+async function getClassStudents(classId) {
+  return apiRequest(`/teacher/classes/${classId}/students`);
+}
+async function createStudent(classId, name, password) {
+  return apiRequest(`/teacher/classes/${classId}/students`, "POST", { name, password });
+}
+async function deleteStudent(id) {
+  return apiRequest(`/teacher/students/${id}`, "DELETE");
+}
+
+// ===== معلم: نمرات =====
+async function getClassGrades(classId) {
+  return apiRequest(`/teacher/classes/${classId}/grades`);
+}
+async function addGrade(classId, studentId, grade, date) {
+  return apiRequest(`/teacher/classes/${classId}/grades`, "POST", { studentId, grade, date });
+}
+async function deleteGrade(id) {
+  return apiRequest(`/teacher/grades/${id}`, "DELETE");
+}
+
+// ===== معلم: حضور =====
+async function getClassAttendance(classId, date) {
+  const query = date ? `?date=${date}` : "";
+  return apiRequest(`/teacher/classes/${classId}/attendance${query}`);
+}
+async function setAttendance(classId, studentId, date, status) {
+  return apiRequest(`/teacher/classes/${classId}/attendance`, "POST", { studentId, date, status });
+}
+
+// ===== معلم: امتیازات =====
+async function getClassScores(classId) {
+  return apiRequest(`/teacher/classes/${classId}/scores`);
+}
+async function addScore(classId, studentId, date, change) {
+  return apiRequest(`/teacher/classes/${classId}/scores`, "POST", { studentId, date, change });
+}
+
+// ===== معلم: تکالیف و رویدادها =====
+async function getAssignments() {
+  return apiRequest("/teacher/assignments");
+}
+async function createAssignment(title, className, dueDate, description) {
+  return apiRequest("/teacher/assignments", "POST", { title, className, dueDate, description });
+}
+async function deleteAssignment(id) {
+  return apiRequest(`/teacher/assignments/${id}`, "DELETE");
+}
+
+async function getEvents() {
+  return apiRequest("/teacher/events");
+}
+async function createEvent(title, className, date, description) {
+  return apiRequest("/teacher/events", "POST", { title, className, date, description });
+}
+async function deleteEvent(id) {
+  return apiRequest(`/teacher/events/${id}`, "DELETE");
+}
+
+// ===== دانش‌آموز =====
+async function getStudentGrades() {
+  return apiRequest("/student/grades");
+}
+async function getStudentAttendance() {
+  return apiRequest("/student/attendance");
+}
+async function getStudentScores() {
+  return apiRequest("/student/scores");
+}
+async function getStudentAssignments() {
+  return apiRequest("/student/assignments");
+}
+async function getStudentEvents() {
+  return apiRequest("/student/events");
+}
