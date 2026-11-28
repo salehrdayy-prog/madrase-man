@@ -184,21 +184,40 @@ function authMiddleware(requiredRole) {
 
 const escapeStr = (s) => String(s || "").trim();
 
+function safeCompare(a, b) {
+  const aBuf = Buffer.from(String(a));
+  const bBuf = Buffer.from(String(b));
+  if (aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
 // ================== Health ==================
 app.get("/health", (_req, res) =>
   res.json({ ok: true, status: "Live", time: new Date().toISOString() })
 );
 
+// ================== تأیید رمز مالک ==================
+app.post("/api/verify-owner", async (req, res) => {
+  try {
+    const ownerSecret = escapeStr(req.body?.ownerSecret);
+    if (!ownerSecret) {
+      return res.status(400).json({ ok: false, error: "رمز مالک را وارد کنید" });
+    }
+    if (!safeCompare(ownerSecret, OWNER_SECRET)) {
+      return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
+    }
+    res.json({ ok: true, message: "رمز صحیح است" });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ ok: false, error: "خطای سرور" });
+  }
+});
+
 // ================== ثبت‌نام اولیه مدیر ==================
 app.post("/api/setup/admin", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
-    
-    // مقایسه امن برای جلوگیری از timing attack
-    const expectedBuffer = Buffer.from(OWNER_SECRET);
-    const actualBuffer = Buffer.from(ownerSecret || "");
-    if (expectedBuffer.length !== actualBuffer.length ||
-        !crypto.timingSafeEqual(expectedBuffer, actualBuffer)) {
+    if (!safeCompare(ownerSecret, OWNER_SECRET)) {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
 
@@ -954,6 +973,11 @@ app.get("/api/student/events", authMiddleware("student"), async (req, res) => {
     console.error(e);
     res.status(500).json({ ok: false, error: "خطای سرور" });
   }
+});
+
+// ================== 404 Handler ==================
+app.use((req, res) => {
+  res.status(404).json({ ok: false, error: "مسیر پیدا نشد", path: req.path });
 });
 
 // ================== راه‌اندازی ==================
