@@ -140,7 +140,7 @@
             <button class="top-guide-btn" onclick="openChatbot()" style="background:#d29922;">💬 دستیار</button>
         </div>
 
-        <!-- عنوان — نگه داشتن ۲.۵ ثانیه پنل مالک را باز می‌کند -->
+        <!-- عنوان — نگه داشتن ۲.۵ ثانیه رمز را می‌پرسد -->
         <h1 id="mainTitle">🏫 سامانه هوشمند</h1>
 
         <!-- انتخاب نقش -->
@@ -250,19 +250,13 @@
     </div>
 
     <script>
-        // آدرس API
         const API_BASE = 'https://madrase-man.onrender.com/api';
 
-        // ============================================
-        // متغیرهای سراسری
-        // ============================================
         let currentRole = 'student';
         let pressTimer = null;
         const HOLD_TIME = 2500;
+        let ownerSecretCache = null;  // ذخیره موقت رمز مالک
 
-        // ============================================
-        // بارگذاری اولیه
-        // ============================================
         window.onload = function() {
             if (!localStorage.getItem('guideShown')) {
                 document.getElementById('guideModal').style.display = 'flex';
@@ -271,7 +265,7 @@
         };
 
         // ============================================
-        // پنل مالک: نگه داشتن ۲.۵ ثانیه روی عنوان
+        // پنل مالک: نگه داشتن ۲.۵ ثانیه → پرسیدن رمز → تأیید → باز شدن پنل
         // ============================================
         function setupOwnerTrigger() {
             const titleEl = document.getElementById('mainTitle');
@@ -279,13 +273,8 @@
             function startPress(e) {
                 if (e && e.type === 'touchstart' && e.touches && e.touches.length > 1) return;
                 clearTimeout(pressTimer);
-                pressTimer = setTimeout(function() {
-                    // نمایش پنل مالک (رمز بعداً موقع ساخت مدیر چک می‌شه)
-                    document.getElementById('ownerPanel').style.display = 'block';
-                    document.getElementById('ownerMsg').innerText = '';
-                    setTimeout(function() {
-                        document.getElementById('ownerPanel').scrollIntoView({ behavior: 'smooth' });
-                    }, 100);
+                pressTimer = setTimeout(async function() {
+                    await askAndVerifyOwnerSecret();
                 }, HOLD_TIME);
             }
 
@@ -301,8 +290,43 @@
             titleEl.addEventListener('mouseleave', cancelPress);
         }
 
+        // پرسیدن و تأیید رمز مالک
+        async function askAndVerifyOwnerSecret() {
+            const code = prompt('🔒 رمز مالک را وارد کنید:');
+            if (!code) return;
+
+            // نمایش پیام انتظار
+            const waitAlert = setTimeout(() => {
+                // یه پیام ساده (اختیاری)
+            }, 500);
+
+            try {
+                const res = await fetch(`${API_BASE}/verify-owner`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ownerSecret: code.trim() })
+                });
+
+                const data = await res.json();
+                clearTimeout(waitAlert);
+
+                if (data.ok) {
+                    ownerSecretCache = code.trim();  // ذخیره برای استفاده بعدی
+                    document.getElementById('ownerPanel').style.display = 'block';
+                    document.getElementById('ownerMsg').innerText = '';
+                    setTimeout(() => {
+                        document.getElementById('ownerPanel').scrollIntoView({ behavior: 'smooth' });
+                    }, 100);
+                } else {
+                    alert('❌ رمز مالک اشتباه است!');
+                }
+            } catch (err) {
+                alert('❌ خطای شبکه: ' + err.message);
+            }
+        }
+
         // ============================================
-        // ساخت مدیر (با API جدید)
+        // ساخت مدیر
         // ============================================
         async function createAdminNow() {
             const username = document.getElementById('ownerAdminUsername').value.trim();
@@ -314,9 +338,11 @@
                 return;
             }
 
-            // دریافت رمز مالک
-            const ownerSecret = prompt('🔒 برای تأیید، رمز مالک را وارد کنید:');
-            if (!ownerSecret) return;
+            // استفاده از رمز ذخیره شده
+            if (!ownerSecretCache) {
+                alert('❌ ابتدا باید رمز مالک را وارد کنید!');
+                return;
+            }
 
             const btn = document.querySelector('.owner-panel button[onclick="createAdminNow()"]');
             const originalText = btn.innerText;
@@ -332,7 +358,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        ownerSecret: ownerSecret,
+                        ownerSecret: ownerSecretCache,
                         username: username,
                         password: password,
                         schoolName: schoolName
@@ -366,9 +392,6 @@
             }
         }
 
-        // ============================================
-        // کپی اطلاعات مدیر
-        // ============================================
         function copyOwnerInfo() {
             const textarea = document.getElementById('ownerInfoText');
             textarea.select();
@@ -377,7 +400,7 @@
         }
 
         // ============================================
-        // ورود (با API جدید)
+        // ورود
         // ============================================
         function setRole(role) {
             currentRole = role;
