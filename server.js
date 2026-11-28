@@ -52,11 +52,10 @@ const initDB = async () => {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS teachers (
         id SERIAL PRIMARY KEY,
-        username VARCHAR(255) NOT NULL,
+        username VARCHAR(255) NOT NULL UNIQUE,
         password VARCHAR(255) NOT NULL,
         school_name VARCHAR(255),
-        created_at TIMESTAMP DEFAULT NOW(),
-        UNIQUE(username)
+        created_at TIMESTAMP DEFAULT NOW()
       );
     `);
 
@@ -150,7 +149,6 @@ initDB();
 app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "10mb" }));
 
-// لاگ درخواست‌ها
 app.use((req, _res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
   next();
@@ -191,11 +189,16 @@ app.get("/health", (_req, res) =>
   res.json({ ok: true, status: "Live", time: new Date().toISOString() })
 );
 
-// ================== ثبت‌نام اولیه مدیر (فقط یک بار) ==================
+// ================== ثبت‌نام اولیه مدیر ==================
 app.post("/api/setup/admin", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
-    if (ownerSecret !== OWNER_SECRET) {
+    
+    // مقایسه امن برای جلوگیری از timing attack
+    const expectedBuffer = Buffer.from(OWNER_SECRET);
+    const actualBuffer = Buffer.from(ownerSecret || "");
+    if (expectedBuffer.length !== actualBuffer.length ||
+        !crypto.timingSafeEqual(expectedBuffer, actualBuffer)) {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
 
