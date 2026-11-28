@@ -119,6 +119,57 @@
         .msg.success { color: #3fb950; }
         .msg.error { color: #f85149; }
         .msg.info { color: #58a6ff; }
+
+        /* ===== بخش خرید اشتراک ===== */
+        .buy-subscription-section {
+            background: linear-gradient(135deg, #1a2a6c, #b21f1f);
+            padding: 20px;
+            border-radius: 12px;
+            margin-top: 20px;
+            color: white;
+            display: none;
+            text-align: center;
+        }
+        .buy-subscription-section h3 {
+            color: white;
+            margin-bottom: 12px;
+            font-size: 16px;
+        }
+        .buy-subscription-section .price-tag {
+            font-size: 22px;
+            font-weight: bold;
+            color: #ffd700;
+            margin: 10px 0;
+        }
+        .buy-subscription-section p {
+            font-size: 13px;
+            line-height: 1.8;
+            margin-bottom: 15px;
+            color: #e0e0e0;
+        }
+        .buy-btn {
+            background: #d29922;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: bold;
+            width: 100%;
+            font-family: inherit;
+        }
+        .buy-btn:hover { background: #b8860b; }
+
+        .steps-box {
+            background: rgba(0,0,0,0.3);
+            padding: 12px;
+            border-radius: 8px;
+            margin-top: 15px;
+            text-align: right;
+            font-size: 12px;
+            line-height: 2;
+        }
     </style>
 </head>
 <body>
@@ -174,6 +225,24 @@
             <span id="roleHelperText">معلم هستید و رمز ندارید؟ فقط مدیر مدرسه می‌تواند شما را بسازد.</span>
         </div>
 
+        <!-- ===== بخش خرید اشتراک (فقط برای مدیر) ===== -->
+        <div class="buy-subscription-section" id="buySubscriptionSection">
+            <h3>💳 خرید اشتراک سالانه مدرسه</h3>
+            <div class="price-tag">💰 ۱۵۰,۰۰۰ تومان</div>
+            <p>برای دریافت کد اشتراک، مراحل زیر را دنبال کنید:</p>
+
+            <div class="steps-box">
+                1️⃣ روی دکمه «ورود به کانال بله» بزنید<br>
+                2️⃣ مبلغ اشتراک را از طریق درگاه پرداخت نمایید<br>
+                3️⃣ اسکرین‌شات رسید + نام + نام مدرسه را برای ما ارسال کنید<br>
+                4️⃣ کد اشتراک + نام کاربری + رمز برای شما ارسال می‌شود
+            </div>
+
+            <a href="https://ble.ir/madrse_man" target="_blank" style="text-decoration:none;">
+                <button class="buy-btn">📲 ورود به کانال بله و پرداخت</button>
+            </a>
+        </div>
+
         <div class="bottom-links">
             <a href="about.html">📖 درباره پروژه</a>
             <a onclick="openModal('blog')">📝 وبلاگ</a>
@@ -208,7 +277,7 @@
 
         <div id="ownerInfoBox" style="display:none; margin-top:15px; border-top:1px solid #30363d; padding-top:15px;">
             <h4 style="margin-bottom:10px; color:#d29922;">📋 اطلاعات مدیر (برای ارسال در بله)</h4>
-            <textarea id="ownerInfoText" readonly onclick="this.select()" style="width:100%; height:120px; font-family:monospace;"></textarea>
+            <textarea id="ownerInfoText" readonly onclick="this.select()" style="width:100%; height:150px; font-family:monospace;"></textarea>
             <button onclick="copyOwnerInfo()" style="background:#1f6feb; padding:8px 20px; margin-top:10px;">📋 کپی اطلاعات</button>
         </div>
     </div>
@@ -255,7 +324,7 @@
         let currentRole = 'student';
         let pressTimer = null;
         const HOLD_TIME = 2500;
-        let ownerSecretCache = null;  // ذخیره موقت رمز مالک
+        let ownerSecretCache = null;
 
         window.onload = function() {
             if (!localStorage.getItem('guideShown')) {
@@ -265,7 +334,7 @@
         };
 
         // ============================================
-        // پنل مالک: نگه داشتن ۲.۵ ثانیه → پرسیدن رمز → تأیید → باز شدن پنل
+        // پنل مالک
         // ============================================
         function setupOwnerTrigger() {
             const titleEl = document.getElementById('mainTitle');
@@ -290,15 +359,9 @@
             titleEl.addEventListener('mouseleave', cancelPress);
         }
 
-        // پرسیدن و تأیید رمز مالک
         async function askAndVerifyOwnerSecret() {
             const code = prompt('🔒 رمز مالک را وارد کنید:');
             if (!code) return;
-
-            // نمایش پیام انتظار
-            const waitAlert = setTimeout(() => {
-                // یه پیام ساده (اختیاری)
-            }, 500);
 
             try {
                 const res = await fetch(`${API_BASE}/verify-owner`, {
@@ -308,10 +371,9 @@
                 });
 
                 const data = await res.json();
-                clearTimeout(waitAlert);
 
                 if (data.ok) {
-                    ownerSecretCache = code.trim();  // ذخیره برای استفاده بعدی
+                    ownerSecretCache = code.trim();
                     document.getElementById('ownerPanel').style.display = 'block';
                     document.getElementById('ownerMsg').innerText = '';
                     setTimeout(() => {
@@ -326,7 +388,7 @@
         }
 
         // ============================================
-        // ساخت مدیر
+        // ساخت مدیر — هم کد اشتراک هم اطلاعات لاگین رو نشون میده
         // ============================================
         async function createAdminNow() {
             const username = document.getElementById('ownerAdminUsername').value.trim();
@@ -338,7 +400,6 @@
                 return;
             }
 
-            // استفاده از رمز ذخیره شده
             if (!ownerSecretCache) {
                 alert('❌ ابتدا باید رمز مالک را وارد کنید!');
                 return;
@@ -371,7 +432,19 @@
                     msgEl.innerText = '✅ مدیر جدید ساخته شد!';
                     msgEl.className = 'msg success';
 
-                    const infoText = `نام مدیر: ${username}\nرمز عبور: ${password}\nرمز اشتراک سالانه: ${data.admin.subscriptionCode}\nنام مدرسه: ${schoolName}`;
+                    // متن کامل برای ارسال به مدیر در بله
+                    const infoText =
+`🎓 اطلاعات ورود مدیر مدرسه
+
+📛 نام کاربری: ${username}
+🔑 رمز عبور: ${password}
+🏫 نام مدرسه: ${schoolName}
+🆔 کد اشتراک سالانه: ${data.admin.subscriptionCode}
+
+📅 اعتبار: یک سال از تاریخ امروز
+🌐 آدرس ورود: salehrdayy-prog.github.io/madrase-man
+
+⚠️ این اطلاعات را در جای امن نگه دارید.`;
 
                     document.getElementById('ownerInfoText').value = infoText;
                     document.getElementById('ownerInfoBox').style.display = 'block';
@@ -379,6 +452,11 @@
                     document.getElementById('ownerAdminUsername').value = '';
                     document.getElementById('ownerAdminPassword').value = '';
                     document.getElementById('ownerSchoolName').value = '';
+
+                    // پیام موفقیت
+                    setTimeout(() => {
+                        alert('✅ مدیر ساخته شد!\n\nحالا اطلاعات لاگین و کد اشتراک رو کپی کن و برای مدیر بفرست.');
+                    }, 300);
                 } else {
                     msgEl.innerText = data.error || '❌ خطا در ساخت مدیر';
                     msgEl.className = 'msg error';
@@ -396,11 +474,11 @@
             const textarea = document.getElementById('ownerInfoText');
             textarea.select();
             document.execCommand('copy');
-            alert('✅ اطلاعات کپی شد!');
+            alert('✅ اطلاعات کپی شد! حالا می‌تونی برای مدیر بفرستی.');
         }
 
         // ============================================
-        // ورود
+        // انتخاب نقش
         // ============================================
         function setRole(role) {
             currentRole = role;
@@ -408,11 +486,15 @@
             document.getElementById('btn' + role.charAt(0).toUpperCase() + role.slice(1)).classList.add('active');
 
             document.getElementById('studentFields').style.display = (role === 'student') ? 'block' : 'none';
+            document.getElementById('buySubscriptionSection').style.display = (role === 'admin') ? 'block' : 'none';
             document.getElementById('roleHelperText').innerHTML =
                 (role === 'teacher') ? 'معلم هستید؟ فقط مدیر مدرسه می‌تواند شما را بسازد.' :
                 (role === 'admin') ? 'مدیر هستید؟ لطفاً با نام کاربری و رمز وارد شوید.' : '';
         }
 
+        // ============================================
+        // ورود
+        // ============================================
         async function handleLogin() {
             const name = document.getElementById('fullName').value.trim();
             const pass = document.getElementById('password').value.trim();
