@@ -133,8 +133,10 @@ const initDB = async () => {
       );
     `);
 
-    // ستون admin_id رو اگه قبلاً نبود، اضافه کن
+    // ستون‌های جدید
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS admin_id INT REFERENCES admins(id) ON DELETE CASCADE;`);
+    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS password_plain VARCHAR(255);`);
+    await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS password_plain VARCHAR(255);`);
 
     console.log("✅ Tables ready");
   } catch (e) {
@@ -161,10 +163,7 @@ async function checkExpiredSubscriptions() {
     console.error("❌ Error checking expired subscriptions:", e);
   }
 }
-
-// هر ۶ ساعت یک‌بار چک کن
 setInterval(checkExpiredSubscriptions, 6 * 60 * 60 * 1000);
-// یک بار هم موقع شروع
 checkExpiredSubscriptions();
 
 // ================== Middlewares ==================
@@ -180,11 +179,9 @@ app.use((req, _res, next) => {
 function signToken(payload) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "30d" });
 }
-
 function verifyToken(token) {
   try { return jwt.verify(token, JWT_SECRET); } catch { return null; }
 }
-
 function authMiddleware(requiredRole) {
   return (req, res, next) => {
     const header = req.headers.authorization || "";
@@ -200,7 +197,30 @@ function authMiddleware(requiredRole) {
   };
 }
 
-const escapeStr = (s) => String(s || "").trim();
+// ================== نرمال‌سازی ورودی‌ها ==================
+const escapeStr = (s) => {
+  return String(s || "")
+    .trim()
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replace(/\s+/g, " ");
+};
+
+const normalizeUsername = (s) => {
+  return String(s || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+};
+
+const normalizePassword = (s) => {
+  return String(s || "")
+    .trim()
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+};
+
 function safeCompare(a, b) {
   const aBuf = Buffer.from(String(a));
   const bBuf = Buffer.from(String(b));
@@ -225,58 +245,46 @@ app.post("/api/verify-owner", async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
-// ================== لیست مدیران (برای پنل مالک) ==================
+// ================== لیست مدیران ==================
 app.post("/api/owner/admins", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
     if (!safeCompare(ownerSecret, OWNER_SECRET)) {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
-
     const result = await pool.query(
       `SELECT id, username, school_name, subscription_code,
               subscription_active, subscription_expires_at, created_at,
               (SELECT COUNT(*) FROM teachers WHERE admin_id = admins.id) as teacher_count
-       FROM admins
-       ORDER BY id DESC`
+       FROM admins ORDER BY id DESC`
     );
-
     res.json({ ok: true, admins: result.rows });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
-// ================== حذف مدیر (با آبشار کامل) ==================
+// ================== حذف مدیر ==================
 app.post("/api/owner/delete-admin", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
     if (!safeCompare(ownerSecret, OWNER_SECRET)) {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
-
     const adminId = parseInt(req.body?.adminId);
     if (!adminId) return res.status(400).json({ ok: false, error: "شناسه مدیر نامعتبر" });
 
-    // به لطف ON DELETE CASCADE:
-    // admins → teachers → classes → students → grades/attendance/scores
     const result = await pool.query("DELETE FROM admins WHERE id = $1 RETURNING id, username", [adminId]);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ ok: false, error: "مدیر پیدا نشد" });
-    }
-
-    console.log(`🗑️ مدیر حذف شد: ${result.rows[0].username}`);
+    if (result.rows.length === 0) return res.status(404).json({ ok: false, error: "مدیر پیدا نشد" });
     res.json({ ok: true, deleted: result.rows[0] });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
-// ================== تمدید اشتراک مدیر (توسط مالک) ==================
+// ================== تمدید مدیر ==================
 app.post("/api/owner/renew-admin", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
     if (!safeCompare(ownerSecret, OWNER_SECRET)) {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
-
     const adminId = parseInt(req.body?.adminId);
     if (!adminId) return res.status(400).json({ ok: false, error: "شناسه مدیر نامعتبر" });
 
@@ -288,16 +296,12 @@ app.post("/api/owner/renew-admin", async (req, res) => {
        RETURNING id, username, subscription_expires_at`,
       [adminId]
     );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ ok: false, error: "مدیر پیدا نشد" });
-    }
-
+    if (result.rows.length === 0) return res.status(404).json({ ok: false, error: "مدیر پیدا نشد" });
     res.json({ ok: true, admin: result.rows[0] });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
-// ================== ثبت‌نام مدیر جدید ==================
+// ================== ساخت مدیر ==================
 app.post("/api/setup/admin", async (req, res) => {
   try {
     const ownerSecret = escapeStr(req.body?.ownerSecret);
@@ -305,7 +309,7 @@ app.post("/api/setup/admin", async (req, res) => {
       return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
     }
 
-    const username = escapeStr(req.body?.username);
+    const username = normalizeUsername(req.body?.username);
     const password = escapeStr(req.body?.password);
     const schoolName = escapeStr(req.body?.schoolName);
 
@@ -345,8 +349,8 @@ app.post("/api/setup/admin", async (req, res) => {
 // ================== ورود ==================
 app.post("/api/login/admin", async (req, res) => {
   try {
-    const username = escapeStr(req.body?.username);
-    const password = escapeStr(req.body?.password);
+    const username = normalizeUsername(req.body?.username);
+    const password = normalizePassword(req.body?.password);
 
     const result = await pool.query("SELECT * FROM admins WHERE username = $1", [username]);
     if (result.rows.length === 0) {
@@ -362,7 +366,6 @@ app.post("/api/login/admin", async (req, res) => {
     if (!admin.subscription_active) {
       return res.status(403).json({ ok: false, error: "اشتراک مدرسه فعال نیست. لطفاً با پشتیبانی تماس بگیرید." });
     }
-
     if (admin.subscription_expires_at && new Date(admin.subscription_expires_at) < new Date()) {
       return res.status(403).json({ ok: false, error: "اشتراک مدرسه منقضی شده است. لطفاً تمدید کنید." });
     }
@@ -371,20 +374,15 @@ app.post("/api/login/admin", async (req, res) => {
     res.json({
       ok: true,
       token,
-      user: {
-        id: admin.id,
-        username: admin.username,
-        schoolName: admin.school_name,
-        role: "admin",
-      },
+      user: { id: admin.id, username: admin.username, schoolName: admin.school_name, role: "admin" },
     });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
 app.post("/api/login/teacher", async (req, res) => {
   try {
-    const username = escapeStr(req.body?.username);
-    const password = escapeStr(req.body?.password);
+    const username = normalizeUsername(req.body?.username);
+    const password = normalizePassword(req.body?.password);
 
     const result = await pool.query("SELECT * FROM teachers WHERE username = $1", [username]);
     if (result.rows.length === 0) {
@@ -397,7 +395,6 @@ app.post("/api/login/teacher", async (req, res) => {
       return res.status(401).json({ ok: false, error: "نام کاربری یا رمز اشتباه" });
     }
 
-    // چک کن اشتراک مدیر فعال باشه
     if (teacher.admin_id) {
       const adminCheck = await pool.query(
         "SELECT subscription_active, subscription_expires_at FROM admins WHERE id = $1",
@@ -418,12 +415,7 @@ app.post("/api/login/teacher", async (req, res) => {
     res.json({
       ok: true,
       token,
-      user: {
-        id: teacher.id,
-        username: teacher.username,
-        schoolName: teacher.school_name,
-        role: "teacher",
-      },
+      user: { id: teacher.id, username: teacher.username, schoolName: teacher.school_name, role: "teacher" },
     });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
@@ -432,16 +424,20 @@ app.post("/api/login/student", async (req, res) => {
   try {
     const className = escapeStr(req.body?.className);
     const name = escapeStr(req.body?.name);
-    const password = escapeStr(req.body?.password);
+    const password = normalizePassword(req.body?.password);
 
-    const classResult = await pool.query("SELECT id FROM classes WHERE name = $1", [className]);
+    const classResult = await pool.query(
+      "SELECT id FROM classes WHERE TRIM(name) = $1",
+      [className]
+    );
     if (classResult.rows.length === 0) {
       return res.status(401).json({ ok: false, error: "کلاس پیدا نشد" });
     }
 
     const classId = classResult.rows[0].id;
+
     const studentResult = await pool.query(
-      "SELECT * FROM students WHERE class_id = $1 AND name = $2",
+      "SELECT * FROM students WHERE class_id = $1 AND TRIM(name) = $2",
       [classId, name]
     );
     if (studentResult.rows.length === 0) {
@@ -463,13 +459,7 @@ app.post("/api/login/student", async (req, res) => {
     res.json({
       ok: true,
       token,
-      user: {
-        id: student.id,
-        name: student.name,
-        classId: student.class_id,
-        className: className,
-        role: "student",
-      },
+      user: { id: student.id, name: student.name, classId: student.class_id, className, role: "student" },
     });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
@@ -478,7 +468,7 @@ app.post("/api/login/student", async (req, res) => {
 app.get("/api/admin/teachers", authMiddleware("admin"), async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT t.id, t.username, t.school_name, t.created_at,
+      `SELECT t.id, t.username, t.school_name, t.password_plain, t.created_at,
         (SELECT COUNT(*) FROM classes WHERE teacher_id = t.id) as class_count
        FROM teachers t WHERE t.admin_id = $1 ORDER BY t.id DESC`,
       [req.user.id]
@@ -489,7 +479,7 @@ app.get("/api/admin/teachers", authMiddleware("admin"), async (req, res) => {
 
 app.post("/api/admin/teachers", authMiddleware("admin"), async (req, res) => {
   try {
-    const username = escapeStr(req.body?.username);
+    const username = normalizeUsername(req.body?.username);
     const password = escapeStr(req.body?.password);
     const schoolName = escapeStr(req.body?.schoolName);
 
@@ -504,9 +494,9 @@ app.post("/api/admin/teachers", authMiddleware("admin"), async (req, res) => {
 
     const hashed = await bcrypt.hash(password, 10);
     const result = await pool.query(
-      `INSERT INTO teachers (admin_id, username, password, school_name)
-       VALUES ($1, $2, $3, $4) RETURNING id, username, school_name`,
-      [req.user.id, username, hashed, schoolName]
+      `INSERT INTO teachers (admin_id, username, password, school_name, password_plain)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id, username, school_name, password_plain`,
+      [req.user.id, username, hashed, schoolName, password]
     );
 
     res.json({ ok: true, teacher: result.rows[0] });
@@ -520,13 +510,12 @@ app.delete("/api/admin/teachers/:id", authMiddleware("admin"), async (req, res) 
       [req.params.id, req.user.id]
     );
     if (check.rows.length === 0) return res.status(403).json({ ok: false, error: "دسترسی ندارید" });
-
     await pool.query("DELETE FROM teachers WHERE id = $1", [req.params.id]);
     res.json({ ok: true });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
-// ================== مدیر: گزارش جامع ==================
+// ================== مدیر: گزارش ==================
 app.get("/api/admin/report", authMiddleware("admin"), async (req, res) => {
   try {
     const teachers = await pool.query(
@@ -585,7 +574,10 @@ app.get("/api/teacher/classes/:id/students", authMiddleware("teacher"), async (r
   try {
     const check = await pool.query("SELECT id FROM classes WHERE id = $1 AND teacher_id = $2", [req.params.id, req.user.id]);
     if (check.rows.length === 0) return res.status(403).json({ ok: false, error: "دسترسی ندارید" });
-    const result = await pool.query("SELECT id, name, created_at FROM students WHERE class_id = $1 ORDER BY name ASC", [req.params.id]);
+    const result = await pool.query(
+      "SELECT id, name, password_plain, created_at FROM students WHERE class_id = $1 ORDER BY name ASC",
+      [req.params.id]
+    );
     res.json({ ok: true, students: result.rows });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
@@ -594,16 +586,38 @@ app.post("/api/teacher/classes/:id/students", authMiddleware("teacher"), async (
   try {
     const check = await pool.query("SELECT id FROM classes WHERE id = $1 AND teacher_id = $2", [req.params.id, req.user.id]);
     if (check.rows.length === 0) return res.status(403).json({ ok: false, error: "دسترسی ندارید" });
-    const name = escapeStr(req.body?.name);
-    let password = escapeStr(req.body?.password);
-    if (!name) return res.status(400).json({ ok: false, error: "نام دانش‌آموز الزامی است" });
-    if (!password) password = String(Math.floor(100000 + Math.random() * 900000));
-    const hashed = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      `INSERT INTO students (class_id, name, password) VALUES ($1, $2, $3) RETURNING id, name`,
-      [req.params.id, name, hashed]
-    );
-    res.json({ ok: true, student: result.rows[0], plainPassword: password });
+
+    let names = [];
+    if (Array.isArray(req.body?.names)) {
+      names = req.body.names.map(n => escapeStr(n)).filter(n => n);
+    } else if (req.body?.name) {
+      names = [escapeStr(req.body.name)];
+    }
+
+    if (names.length === 0) {
+      return res.status(400).json({ ok: false, error: "حداقل یک نام دانش‌آموز الزامی است" });
+    }
+
+    const created = [];
+    for (const name of names) {
+      const exists = await pool.query(
+        "SELECT id FROM students WHERE class_id = $1 AND name = $2",
+        [req.params.id, name]
+      );
+      if (exists.rows.length > 0) continue;
+
+      const plainPassword = String(Math.floor(100000 + Math.random() * 900000));
+      const hashed = await bcrypt.hash(plainPassword, 10);
+
+      const result = await pool.query(
+        `INSERT INTO students (class_id, name, password, password_plain)
+         VALUES ($1, $2, $3, $4) RETURNING id, name, password_plain`,
+        [req.params.id, name, hashed, plainPassword]
+      );
+      created.push(result.rows[0]);
+    }
+
+    res.json({ ok: true, created });
   } catch (e) { console.error(e); res.status(500).json({ ok: false, error: "خطای سرور" }); }
 });
 
