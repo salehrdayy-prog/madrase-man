@@ -9,46 +9,21 @@
         body { background: #0d1117; color: #c9d1d9; padding: 15px; min-height: 100vh; }
         .container { max-width: 700px; margin: auto; }
 
-        .top-bar {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 20px; flex-wrap: wrap; gap: 10px;
-        }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .top-bar h2 { color: #d29922; font-size: 20px; }
-        .logout-btn {
-            padding: 8px 18px; background: #da3633; color: white;
-            border: none; border-radius: 8px; cursor: pointer;
-            font-family: inherit; font-size: 13px; width: auto;
-        }
+        .logout-btn { padding: 8px 18px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
 
-        .admin-box {
-            background: #161b22; padding: 20px; border-radius: 12px;
-            margin-bottom: 20px; border: 1px solid #30363d;
-        }
+        .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
 
-        input, textarea, select {
-            width: 100%; padding: 12px; border-radius: 8px;
-            border: 1px solid #30363d; background: #0d1117;
-            color: #c9d1d9; font-size: 14px; outline: none;
-            font-family: inherit;
-        }
+        input, textarea, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
         input:focus { border-color: #58a6ff; }
 
-        button.primary {
-            padding: 12px 20px; background: #238636; color: white;
-            border: none; border-radius: 8px; cursor: pointer;
-            font-family: inherit; font-size: 14px; font-weight: bold;
-            width: 100%;
-        }
+        button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
 
-        .form-row {
-            display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;
-        }
+        .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
         .form-row > div { flex: 1; min-width: 120px; }
-        .form-row label {
-            display: block; color: #8b949e; font-size: 12px;
-            margin-bottom: 5px;
-        }
+        .form-row label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 5px; }
 
         .teacher-card {
             background: #0d1117; padding: 12px 15px;
@@ -69,22 +44,13 @@
             color: white;
         }
         .btn-delete { background: #da3633; }
-        .btn-view { background: #1f6feb; }
 
-        .empty-state {
-            text-align: center; color: #8b949e; padding: 20px;
-            font-size: 13px;
-        }
-
+        .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
         .loading { text-align: center; color: #58a6ff; padding: 15px; }
 
-        .msg {
-            margin-top: 10px; font-size: 13px; text-align: center;
-            min-height: 20px;
-        }
+        .msg { margin-top: 10px; font-size: 13px; text-align: center; min-height: 20px; }
         .msg.success { color: #3fb950; }
         .msg.error { color: #f85149; }
-        .msg.info { color: #58a6ff; }
 
         .created-teacher-info {
             background: rgba(35, 134, 54, 0.15); border: 1px solid #238636;
@@ -92,45 +58,21 @@
             font-size: 13px; line-height: 1.8;
         }
         .created-teacher-info strong { color: #3fb950; }
-
-        /* مودال */
-        .modal-overlay {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.85); z-index: 1000;
-            display: none; justify-content: center; align-items: center;
-            padding: 20px;
-        }
-        .modal-overlay.show { display: flex; }
-        .modal-box {
-            background: #161b22; border: 1px solid #30363d;
-            border-radius: 16px; padding: 25px;
-            width: 100%; max-width: 500px; max-height: 85vh;
-            overflow-y: auto;
-        }
-        .modal-box h3 { color: #58a6ff; margin-bottom: 15px; }
-        .modal-close {
-            padding: 10px 20px; background: #da3633; color: white;
-            border: none; border-radius: 8px; cursor: pointer;
-            margin-top: 15px; font-family: inherit;
-        }
     </style>
 </head>
 <body>
 
     <div class="container">
-        <!-- نوار بالا -->
         <div class="top-bar">
             <h2>👔 پنل مدیریت مدیر</h2>
             <button class="logout-btn" onclick="logout()">🚪 خروج</button>
         </div>
 
-        <!-- اطلاعات مدیر -->
         <div class="admin-box" style="background: linear-gradient(135deg, rgba(31, 111, 235, 0.15), rgba(0, 0, 0, 0.3)); border-color: #1f6feb;">
             <h3 id="welcomeMsg">👋 خوش آمدید</h3>
             <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg">در حال بارگذاری...</p>
         </div>
 
-        <!-- ساخت معلم جدید -->
         <div class="admin-box">
             <h3>➕ ساخت معلم جدید</h3>
             <div class="form-row">
@@ -153,7 +95,6 @@
             <div id="createdTeacherInfo" style="display: none;"></div>
         </div>
 
-        <!-- لیست معلم‌ها -->
         <div class="admin-box">
             <h3>📋 لیست معلم‌ها</h3>
             <div id="teachersList">
@@ -161,7 +102,6 @@
             </div>
         </div>
 
-        <!-- گزارش جامع -->
         <div class="admin-box">
             <h3>📊 گزارش جامع</h3>
             <button class="primary" onclick="loadReport()" style="background: #1f6feb;">
@@ -171,28 +111,9 @@
         </div>
     </div>
 
-    <!-- مودال مشاهده جزئیات -->
-    <div class="modal-overlay" id="detailModal">
-        <div class="modal-box">
-            <h3 id="detailTitle">جزئیات</h3>
-            <div id="detailContent"></div>
-            <button class="modal-close" onclick="closeDetail()">بستن</button>
-        </div>
-    </div>
-
     <script>
         const API_BASE = 'https://madrase-man.onrender.com/api';
 
-        // 🐛 دیباگر: هر خطایی رخ داد، روی صفحه نشون بده
-        window.addEventListener('error', function(e) {
-        alert('❌ خطای JS:\n' + e.message + '\n\nخط: ' + e.lineno);
-        });
-        window.addEventListener('unhandledrejection', function(e) {
-        alert('❌ خطای Promise:\n' + (e.reason?.message || e.reason));
-        });
-        // ============================================
-        // چک احراز هویت
-        // ============================================
         const token = localStorage.getItem('authToken');
         const currentUserStr = localStorage.getItem('currentUser');
 
@@ -218,9 +139,6 @@
             throw new Error('Not admin');
         }
 
-        // ============================================
-        // هدر API
-        // ============================================
         function authHeaders() {
             return {
                 'Content-Type': 'application/json',
@@ -228,18 +146,12 @@
             };
         }
 
-        // ============================================
-        // خوش‌آمد
-        // ============================================
         window.onload = function() {
             document.getElementById('welcomeMsg').innerText = `👋 خوش آمدید، ${currentUser.username}`;
             document.getElementById('schoolNameMsg').innerText = `🏫 مدرسه: ${currentUser.schoolName || '—'}`;
             loadTeachers();
         };
 
-        // ============================================
-        // لیست معلم‌ها
-        // ============================================
         async function loadTeachers() {
             const container = document.getElementById('teachersList');
             container.innerHTML = '<div class="loading">در حال بارگذاری...</div>';
@@ -268,6 +180,7 @@
                                 ${t.school_name ? escapeHtml(t.school_name) : ''}
                                 • ${t.class_count} کلاس
                             </div>
+                            ${t.password_plain ? `<div style="margin-top:6px; font-size:13px;">🔑 رمز: <span style="color:#facc15; font-family:monospace; background:rgba(250,204,21,0.15); padding:2px 8px; border-radius:6px;">${escapeHtml(t.password_plain)}</span></div>` : ''}
                         </div>
                         <div class="teacher-actions">
                             <button class="btn-delete" onclick="deleteTeacher(${t.id}, '${escapeHtml(t.username).replace(/'/g, "\\'")}')">🗑️ حذف</button>
@@ -279,9 +192,6 @@
             }
         }
 
-        // ============================================
-        // ساخت معلم
-        // ============================================
         async function createTeacher() {
             const username = document.getElementById('newTeacherUsername').value.trim();
             const password = document.getElementById('newTeacherPassword').value.trim();
@@ -324,9 +234,6 @@
             }
         }
 
-        // ============================================
-        // حذف معلم
-        // ============================================
         async function deleteTeacher(id, name) {
             if (!confirm(`آیا از حذف معلم «${name}» مطمئن هستید؟\n\nتمام کلاس‌ها و دانش‌آموزان این معلم هم حذف می‌شوند.`)) return;
 
@@ -348,9 +255,6 @@
             }
         }
 
-        // ============================================
-        // گزارش جامع
-        // ============================================
         async function loadReport() {
             const container = document.getElementById('reportContent');
             container.innerHTML = '<div class="loading">در حال بارگذاری گزارش...</div>';
@@ -396,18 +300,12 @@
             }
         }
 
-        // ============================================
-        // خروج
-        // ============================================
         function logout() {
             if (!confirm('آیا می‌خواهید خارج شوید؟')) return;
             localStorage.clear();
             window.location.href = 'index.html';
         }
 
-        // ============================================
-        // امنیت
-        // ============================================
         function escapeHtml(text) {
             if (text === null || text === undefined) return '';
             return String(text)
