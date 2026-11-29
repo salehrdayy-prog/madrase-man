@@ -170,6 +170,68 @@
             font-size: 12px;
             line-height: 2;
         }
+
+        /* ===== لیست مدیران ===== */
+        .admin-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+        .admin-card.expired {
+            border-color: #f85149;
+            background: rgba(248, 81, 73, 0.05);
+        }
+        .admin-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+        .admin-card-name {
+            color: #58a6ff;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .admin-card-school {
+            color: #8b949e;
+            font-size: 12px;
+        }
+        .admin-status {
+            font-size: 11px;
+            padding: 3px 8px;
+            border-radius: 10px;
+            font-weight: bold;
+        }
+        .admin-status.active { background: #238636; color: white; }
+        .admin-status.expired { background: #da3633; color: white; }
+        .admin-timer {
+            font-size: 12px;
+            color: #d29922;
+            margin: 6px 0;
+            font-family: monospace;
+        }
+        .admin-timer.danger { color: #f85149; }
+        .admin-card-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px;
+            flex-wrap: wrap;
+        }
+        .admin-card-actions button {
+            padding: 6px 12px;
+            font-size: 12px;
+            border-radius: 6px;
+            width: auto;
+            margin: 0;
+            border: none;
+            cursor: pointer;
+            color: white;
+            font-family: inherit;
+        }
     </style>
 </head>
 <body>
@@ -280,6 +342,13 @@
             <textarea id="ownerInfoText" readonly onclick="this.select()" style="width:100%; height:150px; font-family:monospace;"></textarea>
             <button onclick="copyOwnerInfo()" style="background:#1f6feb; padding:8px 20px; margin-top:10px;">📋 کپی اطلاعات</button>
         </div>
+
+        <!-- لیست تمام مدیران -->
+        <div id="adminsListBox" style="margin-top:20px; border-top:2px solid #30363d; padding-top:15px;">
+            <h4 style="margin-bottom:10px; color:#58a6ff;">📜 لیست تمام مدیران</h4>
+            <div id="adminsListContent">در حال بارگذاری...</div>
+            <button onclick="loadAdminsList()" style="background:#30363d; margin-top:10px;">🔄 بروزرسانی لیست</button>
+        </div>
     </div>
 
     <!-- مودال راهنما -->
@@ -376,6 +445,7 @@
                     ownerSecretCache = code.trim();
                     document.getElementById('ownerPanel').style.display = 'block';
                     document.getElementById('ownerMsg').innerText = '';
+                    loadAdminsList();  // ← لیست مدیران رو لود کن
                     setTimeout(() => {
                         document.getElementById('ownerPanel').scrollIntoView({ behavior: 'smooth' });
                     }, 100);
@@ -388,7 +458,7 @@
         }
 
         // ============================================
-        // ساخت مدیر — هم کد اشتراک هم اطلاعات لاگین رو نشون میده
+        // ساخت مدیر
         // ============================================
         async function createAdminNow() {
             const username = document.getElementById('ownerAdminUsername').value.trim();
@@ -432,7 +502,6 @@
                     msgEl.innerText = '✅ مدیر جدید ساخته شد!';
                     msgEl.className = 'msg success';
 
-                    // متن کامل برای ارسال به مدیر در بله
                     const infoText =
 `🎓 اطلاعات ورود مدیر مدرسه
 
@@ -453,7 +522,9 @@
                     document.getElementById('ownerAdminPassword').value = '';
                     document.getElementById('ownerSchoolName').value = '';
 
-                    // پیام موفقیت
+                    // بروزرسانی لیست مدیران
+                    loadAdminsList();
+
                     setTimeout(() => {
                         alert('✅ مدیر ساخته شد!\n\nحالا اطلاعات لاگین و کد اشتراک رو کپی کن و برای مدیر بفرست.');
                     }, 300);
@@ -475,6 +546,151 @@
             textarea.select();
             document.execCommand('copy');
             alert('✅ اطلاعات کپی شد! حالا می‌تونی برای مدیر بفرستی.');
+        }
+
+        // ============================================
+        // لیست مدیران
+        // ============================================
+        async function loadAdminsList() {
+            const container = document.getElementById('adminsListContent');
+            if (!container) return;
+
+            if (!ownerSecretCache) {
+                container.innerHTML = '<p style="color:#8b949e; text-align:center;">ابتدا رمز مالک را وارد کنید</p>';
+                return;
+            }
+
+            container.innerHTML = '<p style="color:#8b949e; text-align:center;">در حال بارگذاری...</p>';
+
+            try {
+                const res = await fetch(`${API_BASE}/owner/admins`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ownerSecret: ownerSecretCache })
+                });
+
+                const data = await res.json();
+
+                if (!data.ok) {
+                    container.innerHTML = `<p style="color:#f85149; text-align:center;">${data.error}</p>`;
+                    return;
+                }
+
+                if (data.admins.length === 0) {
+                    container.innerHTML = '<p style="color:#8b949e; text-align:center;">هنوز مدیری ساخته نشده است.</p>';
+                    return;
+                }
+
+                container.innerHTML = data.admins.map(admin => renderAdminCard(admin)).join('');
+                startTimers();
+            } catch (err) {
+                container.innerHTML = `<p style="color:#f85149; text-align:center;">خطای شبکه: ${err.message}</p>`;
+            }
+        }
+
+        function renderAdminCard(admin) {
+            const now = new Date();
+            const expiresAt = admin.subscription_expires_at ? new Date(admin.subscription_expires_at) : null;
+            const isExpired = !admin.subscription_active || (expiresAt && expiresAt < now);
+
+            return `
+                <div class="admin-card ${isExpired ? 'expired' : ''}" data-expires="${admin.subscription_expires_at || ''}">
+                    <div class="admin-card-header">
+                        <div>
+                            <div class="admin-card-name">👤 ${admin.username}</div>
+                            <div class="admin-card-school">🏫 ${admin.school_name}</div>
+                        </div>
+                        <div>
+                            <span class="admin-status ${isExpired ? 'expired' : 'active'}">
+                                ${isExpired ? '❌ منقضی' : '✅ فعال'}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="admin-timer" data-timer="${admin.id}">
+                        ${expiresAt ? '⏳ در حال محاسبه...' : '⏳ بدون تاریخ انقضا'}
+                    </div>
+                    <div style="font-size:11px; color:#8b949e;">
+                        🆔 کد اشتراک: <span style="direction:ltr; display:inline-block;">${admin.subscription_code}</span>
+                        <br>👨‍🏫 ${admin.teacher_count} معلم
+                    </div>
+                    <div class="admin-card-actions">
+                        <button onclick="renewAdmin(${admin.id})" style="background:#238636;">🔄 تمدید ۱ ساله</button>
+                        <button onclick="deleteAdmin(${admin.id}, '${admin.username.replace(/'/g, "\\'")}')" style="background:#da3633;">🗑️ حذف کامل</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function startTimers() {
+            document.querySelectorAll('.admin-timer').forEach(el => {
+                const card = el.closest('.admin-card');
+                const expiresStr = card.dataset.expires;
+                if (!expiresStr) {
+                    el.innerText = '⏳ بدون تاریخ انقضا';
+                    return;
+                }
+
+                const expiresAt = new Date(expiresStr);
+                const now = new Date();
+                const diffMs = expiresAt - now;
+
+                if (diffMs <= 0) {
+                    el.innerText = '⏰ منقضی شده';
+                    el.classList.add('danger');
+                    return;
+                }
+
+                const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+                const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+                el.innerText = `⏳ ${days} روز و ${hours} ساعت باقی‌مانده`;
+
+                if (days < 30) el.classList.add('danger');
+            });
+        }
+
+        async function renewAdmin(adminId) {
+            if (!confirm('آیا از تمدید ۱ ساله این مدیر مطمئن هستید؟')) return;
+
+            try {
+                const res = await fetch(`${API_BASE}/owner/renew-admin`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ownerSecret: ownerSecretCache, adminId })
+                });
+                const data = await res.json();
+
+                if (data.ok) {
+                    alert('✅ اشتراک تمدید شد!');
+                    loadAdminsList();
+                } else {
+                    alert('❌ ' + data.error);
+                }
+            } catch (err) {
+                alert('❌ خطای شبکه: ' + err.message);
+            }
+        }
+
+        async function deleteAdmin(adminId, adminName) {
+            if (!confirm(`⚠️ آیا از حذف کامل مدیر «${adminName}» مطمئن هستید؟\n\n❗ تمام معلم‌ها، کلاس‌ها و دانش‌آموزان این مدیر هم حذف می‌شوند!`)) return;
+
+            try {
+                const res = await fetch(`${API_BASE}/owner/delete-admin`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ownerSecret: ownerSecretCache, adminId })
+                });
+                const data = await res.json();
+
+                if (data.ok) {
+                    alert(`✅ مدیر «${data.deleted.username}» و تمام اطلاعات وابسته حذف شد.`);
+                    loadAdminsList();
+                } else {
+                    alert('❌ ' + data.error);
+                }
+            } catch (err) {
+                alert('❌ خطای شبکه: ' + err.message);
+            }
         }
 
         // ============================================
