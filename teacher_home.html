@@ -17,7 +17,7 @@
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
 
         input, textarea, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
-        input:focus { border-color: #58a6ff; }
+        input:focus, textarea:focus { border-color: #58a6ff; }
 
         button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
         button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -27,12 +27,14 @@
         .form-row label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 5px; }
 
         .class-card { background: #0d1117; padding: 15px; border-radius: 10px; border: 1px solid #30363d; margin-bottom: 10px; }
-        .class-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+        .class-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
         .class-name { color: #3fb950; font-weight: bold; font-size: 15px; }
         .class-meta { color: #8b949e; font-size: 12px; margin-top: 3px; }
         .class-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-        .class-actions button { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; }
+        .class-actions button { padding: 8px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; font-weight: bold; }
         .btn-view { background: #1f6feb; }
+        .btn-grades { background: #d29922; }
+        .btn-attendance { background: #8957e5; }
         .btn-delete { background: #da3633; }
 
         .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
@@ -50,7 +52,17 @@
         .modal-overlay.show { display: flex; }
         .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 500px; max-height: 85vh; overflow-y: auto; }
         .modal-box h3 { color: #58a6ff; margin-bottom: 15px; }
-        .modal-close { padding: 10px 20px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; margin-top: 15px; font-family: inherit; }
+        .modal-close { padding: 10px 20px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; margin-top: 15px; font-family: inherit; width: 100%; }
+
+        .student-row {
+            background: #0d1117; padding: 10px; border-radius: 8px;
+            border: 1px solid #30363d; margin-bottom: 8px;
+            display: flex; justify-content: space-between; align-items: center;
+            flex-wrap: wrap; gap: 8px;
+        }
+        .student-name { color: #3fb950; font-weight: bold; font-size: 14px; }
+        .student-pass { color: #d29922; font-size: 12px; font-family: monospace; background: rgba(210, 153, 34, 0.15); padding: 3px 8px; border-radius: 6px; display: inline-block; }
+        .student-del { padding: 5px 10px; background: #da3633; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 11px; font-family: inherit; }
     </style>
 </head>
 <body>
@@ -66,7 +78,7 @@
             <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg"></p>
         </div>
 
-        <!-- ساخت کلاس جدید -->
+        <!-- ساخت کلاس -->
         <div class="admin-box">
             <h3>➕ ساخت کلاس جدید</h3>
             <div class="form-row">
@@ -103,21 +115,13 @@
         const token = localStorage.getItem('authToken');
         const currentUserStr = localStorage.getItem('currentUser');
 
-        if (!token || !currentUserStr) {
-            alert('لطفاً ابتدا وارد شوید.');
-            window.location.href = 'index.html';
-            throw new Error('No auth');
-        }
+        if (!token || !currentUserStr) { window.location.href = 'index.html'; throw new Error('No auth'); }
 
         let currentUser;
         try { currentUser = JSON.parse(currentUserStr); }
         catch (e) { localStorage.clear(); window.location.href = 'index.html'; throw new Error('Bad user'); }
 
-        if (currentUser.role !== 'teacher') {
-            alert('دسترسی فقط برای معلمان.');
-            window.location.href = 'index.html';
-            throw new Error('Not teacher');
-        }
+        if (currentUser.role !== 'teacher') { window.location.href = 'index.html'; throw new Error('Not teacher'); }
 
         let activeClassId = null;
         let activeClassName = '';
@@ -154,15 +158,15 @@
                                 </div>
                             </div>
                             <div class="class-actions">
-                                <button class="btn-view" onclick="openClassModal(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">مدیریت</button>
-                                <button class="btn-delete" onclick="deleteClass(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">حذف</button>
+                                <button class="btn-view" onclick="openClassModal(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">👥 مدیریت</button>
+                                <button class="btn-grades" onclick="openGrades(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">📝 نمرات</button>
+                                <button class="btn-attendance" onclick="openAttendance(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">📋 حضور</button>
+                                <button class="btn-delete" onclick="deleteClass(${c.id}, '${escapeHtml(c.name).replace(/'/g, "\\'")}')">🗑️</button>
                             </div>
                         </div>
                     </div>
                 `).join('');
-            } catch (err) {
-                container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`;
-            }
+            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
         }
 
         async function createClass() {
@@ -185,17 +189,17 @@
         }
 
         async function deleteClass(id, name) {
-            if (!confirm(`آیا از حذف کلاس «${name}» مطمئن هستید؟\n\nتمام دانش‌آموزان و نمرات این کلاس هم حذف می‌شوند.`)) return;
+            if (!confirm(`آیا از حذف کلاس «${name}» مطمئن هستید؟`)) return;
             try {
                 const res = await fetch(`${API_BASE}/teacher/classes/${id}`, { method: 'DELETE', headers: authHeaders() });
                 const data = await res.json();
-                if (data.ok) { alert('✅ کلاس حذف شد'); loadClasses(); }
+                if (data.ok) { loadClasses(); }
                 else { alert('❌ ' + data.error); }
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
         // ============================================
-        // مودال مدیریت کلاس
+        // مودال مدیریت دانش‌آموزان
         // ============================================
         async function openClassModal(classId, className) {
             activeClassId = classId;
@@ -203,7 +207,6 @@
             document.getElementById('classModalTitle').innerText = `📚 مدیریت کلاس: ${className}`;
             document.getElementById('classModal').classList.add('show');
             await loadStudentsInModal();
-            await loadAttendanceInModal();
         }
 
         function closeClassModal() {
@@ -223,10 +226,9 @@
 
                 let html = `
                     <div style="margin-bottom: 15px;">
-                        <h4 style="color:#d29922; margin-bottom:10px;">➕ افزودن دانش‌آموز جدید</h4>
-                        <input type="text" id="newStudentName" placeholder="نام دانش‌آموز" style="margin-bottom:8px;">
-                        <input type="text" id="newStudentPassword" placeholder="رمز (خالی = تولید خودکار)" style="margin-bottom:8px;">
-                        <button class="primary" onclick="createStudent()">افزودن دانش‌آموز</button>
+                        <h4 style="color:#d29922; margin-bottom:10px;">➕ افزودن دانش‌آموز</h4>
+                        <textarea id="newStudentNames" placeholder="هر خط، یک نام&#10;مثال:&#10;علی رضایی&#10;مریم احمدی&#10;حسین کریمی" style="min-height: 100px; margin-bottom:8px;"></textarea>
+                        <button class="primary" onclick="createStudents()">افزودن دانش‌آموزان</button>
                         <div id="createdStudentInfo" style="margin-top:10px;"></div>
                     </div>
                     <hr style="border-color:#30363d; margin: 15px 0;">
@@ -238,42 +240,40 @@
                 } else {
                     data.students.forEach(s => {
                         html += `
-                            <div style="background:#0d1117; padding:10px; border-radius:8px; border:1px solid #30363d; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                                <span style="color:#3fb950; font-weight:bold;">👤 ${escapeHtml(s.name)}</span>
-                                <button onclick="deleteStudent(${s.id}, '${escapeHtml(s.name).replace(/'/g, "\\'")}')" style="padding:5px 10px; background:#da3633; color:white; border:none; border-radius:6px; cursor:pointer; font-size:11px; font-family:inherit;">حذف</button>
+                            <div class="student-row">
+                                <div>
+                                    <div class="student-name">👤 ${escapeHtml(s.name)}</div>
+                                    ${s.password_plain ? `<div style="margin-top:4px;">رمز: <span class="student-pass">${escapeHtml(s.password_plain)}</span></div>` : ''}
+                                </div>
+                                <button class="student-del" onclick="deleteStudent(${s.id}, '${escapeHtml(s.name).replace(/'/g, "\\'")}')">حذف</button>
                             </div>
                         `;
                     });
                 }
 
                 container.innerHTML = html;
-            } catch (err) {
-                container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`;
-            }
+            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
         }
 
-        async function createStudent() {
-            const name = document.getElementById('newStudentName').value.trim();
-            const password = document.getElementById('newStudentPassword').value.trim();
-            if (!name) { alert('نام دانش‌آموز را وارد کنید!'); return; }
+        async function createStudents() {
+            const textarea = document.getElementById('newStudentNames');
+            const lines = textarea.value.split('\n').map(l => l.trim()).filter(l => l);
+            if (lines.length === 0) { alert('حداقل یه نام وارد کنید!'); return; }
 
             try {
                 const res = await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`, {
                     method: 'POST', headers: authHeaders(),
-                    body: JSON.stringify({ name, password })
+                    body: JSON.stringify({ names: lines })
                 });
                 const data = await res.json();
                 if (data.ok) {
-                    document.getElementById('createdStudentInfo').innerHTML = `
-                        <div class="created-info">
-                            ✅ دانش‌آموز اضافه شد!<br>
-                            👤 نام: <strong>${escapeHtml(name)}</strong><br>
-                            🔑 رمز: <strong>${escapeHtml(data.plainPassword)}</strong><br>
-                            📚 کلاس: ${escapeHtml(activeClassName)}
-                        </div>
-                    `;
-                    document.getElementById('newStudentName').value = '';
-                    document.getElementById('newStudentPassword').value = '';
+                    let infoHtml = `<div class="created-info">✅ ${data.created.length} دانش‌آموز اضافه شد:<br>`;
+                    data.created.forEach(s => {
+                        infoHtml += `<strong>${escapeHtml(s.name)}</strong> — رمز: <span style="color:#facc15;">${escapeHtml(s.password_plain)}</span><br>`;
+                    });
+                    infoHtml += '</div>';
+                    document.getElementById('createdStudentInfo').innerHTML = infoHtml;
+                    textarea.value = '';
                     await loadStudentsInModal();
                 } else { alert('❌ ' + data.error); }
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
@@ -289,8 +289,19 @@
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
-        async function loadAttendanceInModal() {
-            // فعلاً خالی — بعداً برای حضور و غیاب
+        // ============================================
+        // رفتن به صفحه نمرات / حضور
+        // ============================================
+        function openGrades(classId, className) {
+            localStorage.setItem('activeClassId', classId);
+            localStorage.setItem('activeClassName', className);
+            window.location.href = 'dashboard.html';
+        }
+
+        function openAttendance(classId, className) {
+            localStorage.setItem('activeClassId', classId);
+            localStorage.setItem('activeClassName', className);
+            window.location.href = 'attendance.html';
         }
 
         function logout() {
