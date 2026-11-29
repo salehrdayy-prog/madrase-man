@@ -183,6 +183,13 @@
     <script>
         const API_BASE = 'https://madrase-man.onrender.com/api';
 
+        // 🐛 دیباگر: هر خطایی رخ داد، روی صفحه نشون بده
+        window.addEventListener('error', function(e) {
+        alert('❌ خطای JS:\n' + e.message + '\n\nخط: ' + e.lineno);
+        });
+        window.addEventListener('unhandledrejection', function(e) {
+        alert('❌ خطای Promise:\n' + (e.reason?.message || e.reason));
+        });
         // ============================================
         // چک احراز هویت
         // ============================================
