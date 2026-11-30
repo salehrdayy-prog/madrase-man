@@ -11,7 +11,15 @@
 
         .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .top-bar h2 { color: #58a6ff; font-size: 20px; }
-        .logout-btn { padding: 8px 18px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
+        .top-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+        .top-buttons button {
+            padding: 8px 14px; border: none; border-radius: 8px;
+            cursor: pointer; font-family: inherit; font-size: 12px;
+            font-weight: bold; color: white;
+        }
+        .btn-assignments { background: #d29922; }
+        .btn-events { background: #8957e5; }
+        .btn-logout { background: #da3633; }
 
         .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
@@ -20,7 +28,6 @@
         input:focus, textarea:focus { border-color: #58a6ff; }
 
         button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
-        button:disabled { opacity: 0.6; cursor: not-allowed; }
 
         .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
         .form-row > div { flex: 1; min-width: 120px; }
@@ -40,14 +47,9 @@
         .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
         .loading { text-align: center; color: #58a6ff; padding: 15px; }
 
-        .msg { margin-top: 10px; font-size: 13px; text-align: center; min-height: 20px; }
-        .msg.success { color: #3fb950; }
-        .msg.error { color: #f85149; }
-
         .created-info { background: rgba(35, 134, 54, 0.15); border: 1px solid #238636; border-radius: 8px; padding: 12px; margin-top: 12px; font-size: 13px; line-height: 1.8; }
         .created-info strong { color: #3fb950; }
 
-        /* مودال */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
         .modal-overlay.show { display: flex; }
         .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 500px; max-height: 85vh; overflow-y: auto; }
@@ -68,9 +70,14 @@
 <body>
 
     <div class="container">
+        <!-- نوار بالا با دکمه‌های جدید -->
         <div class="top-bar">
             <h2>👨‍🏫 پنل معلم</h2>
-            <button class="logout-btn" onclick="logout()">🚪 خروج</button>
+            <div class="top-buttons">
+                <button class="btn-assignments" onclick="window.location.href='assignments.html'">📚 تکالیف</button>
+                <button class="btn-events" onclick="window.location.href='events.html'">📅 رویدادها</button>
+                <button class="btn-logout" onclick="logout()">🚪 خروج</button>
+            </div>
         </div>
 
         <div class="admin-box" style="background: linear-gradient(135deg, rgba(31, 111, 235, 0.15), rgba(0, 0, 0, 0.3)); border-color: #1f6feb;">
@@ -198,9 +205,6 @@
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
-        // ============================================
-        // مودال مدیریت دانش‌آموزان
-        // ============================================
         async function openClassModal(classId, className) {
             activeClassId = classId;
             activeClassName = className;
@@ -289,9 +293,6 @@
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
-        // ============================================
-        // رفتن به صفحه نمرات / حضور
-        // ============================================
         function openGrades(classId, className) {
             localStorage.setItem('activeClassId', classId);
             localStorage.setItem('activeClassName', className);
