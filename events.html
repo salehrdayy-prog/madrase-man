@@ -4,148 +4,170 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>رویدادها</title>
-    <link rel="stylesheet" href="style.css">
     <style>
-        .box {
-            background: #0d1117;
-            padding: 20px;
-            border-radius: 12px;
-            margin-bottom: 20px;
-            border: 1px solid #30363d;
-        }
-        .event-item {
-            background: #161b22;
-            padding: 10px;
-            border-radius: 8px;
-            border: 1px solid #30363d;
-            margin-bottom: 10px;
-        }
-        .event-item h4 { color: #d29922; margin: 0 0 5px 0; }
-        .event-item p { color: #8b949e; font-size: 13px; margin: 0 0 5px 0; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: tahoma, sans-serif; }
+        body { background: #0d1117; color: #c9d1d9; padding: 15px; min-height: 100vh; }
+        .container { max-width: 700px; margin: auto; }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+        .top-bar h2 { color: #d29922; font-size: 20px; }
+        .btn-back { padding: 8px 18px; background: #1f6feb; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
+        .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
+        .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
+        input, textarea, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
+        input:focus, textarea:focus { border-color: #58a6ff; }
+        button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
+        .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+        .form-row > div { flex: 1; min-width: 120px; }
+        .form-row label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 5px; }
+        .event-card { background: #0d1117; padding: 15px; border-radius: 10px; border: 1px solid #30363d; margin-bottom: 10px; }
+        .event-title { color: #d29922; font-weight: bold; font-size: 15px; margin-bottom: 5px; }
+        .event-meta { color: #8b949e; font-size: 12px; margin-bottom: 5px; }
+        .event-desc { color: #c9d1d9; font-size: 13px; margin-bottom: 10px; }
+        .event-actions { display: flex; gap: 6px; }
+        .event-actions button { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; }
+        .btn-delete { background: #da3633; }
+        .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
+        .loading { text-align: center; color: #58a6ff; padding: 15px; }
     </style>
 </head>
 <body>
+
     <div class="container">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-            <h2 style="margin:0; color:#d29922;">📅 رویدادها</h2>
-            <div style="display:flex; gap:10px;">
-                <button onclick="window.location.href='teacher_home.html'" style="width:auto; padding:8px 15px; background:#21262d;">🔙 بازگشت</button>
-                <button onclick="logout()" style="width:auto; padding:8px 15px; background:#da3633;">خروج</button>
-            </div>
+        <div class="top-bar">
+            <h2>📅 رویدادها</h2>
+            <button class="btn-back" onclick="window.location.href='teacher_home.html'">🔙 بازگشت</button>
         </div>
 
-        <div class="box">
-            <h3 style="color:#238636;">➕ ثبت رویداد</h3>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                <input type="text" id="eventTitle" placeholder="عنوان رویداد (مثلاً: جلسه اولیا)" style="flex:1;">
-                <input type="date" id="eventDate" style="flex:1;">
-                <input type="text" id="eventClass" placeholder="کلاس (اختیاری)" style="flex:1;">
+        <div class="admin-box">
+            <h3>➕ ثبت رویداد جدید</h3>
+            <div class="form-row">
+                <div>
+                    <label>عنوان رویداد</label>
+                    <input type="text" id="newTitle" placeholder="مثلاً: جلسه اولیا">
+                </div>
+                <div>
+                    <label>تاریخ</label>
+                    <input type="date" id="newDate">
+                </div>
+                <div>
+                    <label>کلاس (اختیاری)</label>
+                    <input type="text" id="newClassName" placeholder="مثلاً: دهم ریاضی">
+                </div>
             </div>
-            <textarea id="eventDescription" placeholder="توضیحات رویداد..." style="width:100%; height:60px; margin-top:10px;"></textarea>
-            <div style="margin-top:10px;">
-                <button onclick="submitEvent()" style="width:auto; padding:8px 20px; background:#238636;">ثبت رویداد</button>
+            <div style="margin-top: 10px;">
+                <label style="display:block; color:#8b949e; font-size:12px; margin-bottom:5px;">توضیحات (اختیاری)</label>
+                <textarea id="newDescription" placeholder="توضیحات رویداد..." style="min-height: 80px;"></textarea>
             </div>
+            <button class="primary" onclick="createEvent()" style="margin-top: 12px;">📅 ثبت رویداد</button>
         </div>
 
-        <div class="box">
-            <h3 style="color:#d29922;">📋 لیست رویدادها</h3>
-            <div id="eventsList"></div>
+        <div class="admin-box">
+            <h3>📋 لیست رویدادها</h3>
+            <div id="eventsList"><div class="loading">در حال بارگذاری...</div></div>
         </div>
     </div>
 
-    <script src="script.js"></script>
     <script>
-        function escapeHtml(text) {
-            if (text === null || text === undefined) return '';
-            return String(text)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
+        const API_BASE = 'https://madrase-man.onrender.com/api';
+        const token = localStorage.getItem('authToken');
+        const currentUserStr = localStorage.getItem('currentUser');
+
+        if (!token || !currentUserStr) {
+            alert('❌ توکن یا کاربر پیدا نشد. لطفاً دوباره لاگین کنید.');
+            window.location.href = 'index.html';
+            throw new Error('No auth');
         }
 
-        function getEvents() {
-            try {
-                const data = JSON.parse(localStorage.getItem('events')) || [];
-                return Array.isArray(data) ? data : [];
-            } catch (e) {
-                return [];
-            }
+        let currentUser;
+        try { currentUser = JSON.parse(currentUserStr); }
+        catch (e) {
+            alert('❌ خطا در خواندن اطلاعات کاربر');
+            localStorage.clear();
+            window.location.href = 'index.html';
+            throw new Error('Bad user');
         }
 
-        function saveEvents(list) {
-            localStorage.setItem('events', JSON.stringify(list));
+        if (currentUser.role !== 'teacher') {
+            alert('❌ نقش شما معلم نیست: ' + currentUser.role);
+            window.location.href = 'index.html';
+            throw new Error('Not teacher');
+        }
+
+        function authHeaders() {
+            return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
         }
 
         window.onload = function() {
-            if (localStorage.getItem('userRole') !== 'teacher') {
-                window.location.href = 'index.html';
-                return;
-            }
             loadEvents();
         };
 
-        function loadEvents() {
-            const events = getEvents();
-            const display = document.getElementById('eventsList');
+        async function loadEvents() {
+            const container = document.getElementById('eventsList');
+            container.innerHTML = '<div class="loading">در حال بارگذاری...</div>';
 
-            if (events.length === 0) {
-                display.innerHTML = '<p style="color:#8b949e;">هیچ رویدادی ثبت نشده است.</p>';
-                return;
-            }
+            try {
+                const res = await fetch(API_BASE + '/teacher/events', { headers: authHeaders() });
+                const data = await res.json();
 
-            let html = '<div style="display:flex; flex-direction:column; gap:10px;">';
-            events.forEach((item) => {
-                html += `
-                    <div class="event-item">
-                        <h4>${escapeHtml(item.title)}</h4>
-                        <p>تاریخ: ${escapeHtml(item.date)} | کلاس: ${escapeHtml(item.className || 'همه کلاس‌ها')}</p>
-                        <p>${escapeHtml(item.description || 'بدون توضیحات')}</p>
-                        <button onclick="deleteEvent('${item.id}')" style="width:auto; padding:4px 10px; background:#da3633; font-size:12px;">حذف</button>
+                if (!data.ok) { container.innerHTML = `<div class="empty-state">${data.error}</div>`; return; }
+                if (data.events.length === 0) { container.innerHTML = '<div class="empty-state">هنوز رویدادی ثبت نشده است.</div>'; return; }
+
+                container.innerHTML = data.events.map(e => `
+                    <div class="event-card">
+                        <div class="event-title">📅 ${escapeHtml(e.title)}</div>
+                        <div class="event-meta">
+                            📅 تاریخ: ${escapeHtml(e.date)}
+                            ${e.class_name ? ` • 📚 ${escapeHtml(e.class_name)}` : ''}
+                        </div>
+                        ${e.description ? `<div class="event-desc">${escapeHtml(e.description)}</div>` : ''}
+                        <div class="event-actions">
+                            <button class="btn-delete" onclick="deleteEvent(${e.id})">🗑️ حذف</button>
+                        </div>
                     </div>
-                `;
-            });
-            html += '</div>';
-            display.innerHTML = html;
+                `).join('');
+            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
         }
 
-        function submitEvent() {
-            const title = document.getElementById('eventTitle').value.trim();
-            const date = document.getElementById('eventDate').value;
-            const className = document.getElementById('eventClass').value.trim();
-            const description = document.getElementById('eventDescription').value.trim();
+        async function createEvent() {
+            const title = document.getElementById('newTitle').value.trim();
+            const date = document.getElementById('newDate').value;
+            const className = document.getElementById('newClassName').value.trim();
+            const description = document.getElementById('newDescription').value.trim();
 
             if (!title || !date) {
-                alert("لطفاً عنوان و تاریخ رویداد را وارد کنید!");
+                alert('عنوان و تاریخ الزامی است!');
                 return;
             }
 
-            const events = getEvents();
-            events.push({
-                id: Date.now().toString() + Math.floor(Math.random() * 1000),
-                title: title,
-                date: date,
-                className: className,
-                description: description
-            });
-            saveEvents(events);
+            try {
+                const res = await fetch(API_BASE + '/teacher/events', {
+                    method: 'POST', headers: authHeaders(),
+                    body: JSON.stringify({ title, date, className, description })
+                });
+                const data = await res.json();
 
-            document.getElementById('eventTitle').value = '';
-            document.getElementById('eventDate').value = '';
-            document.getElementById('eventClass').value = '';
-            document.getElementById('eventDescription').value = '';
-            loadEvents();
-            alert("رویداد با موفقیت ثبت شد!");
+                if (data.ok) {
+                    document.getElementById('newTitle').value = '';
+                    document.getElementById('newDate').value = '';
+                    document.getElementById('newClassName').value = '';
+                    document.getElementById('newDescription').value = '';
+                    loadEvents();
+                } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
-        function deleteEvent(eventId) {
-            if (!confirm("آیا مطمئن هستید که می‌خواهید این رویداد را حذف کنید؟")) return;
-            
-            let events = getEvents();
-            events = events.filter(e => e.id !== eventId);
-            saveEvents(events);
-            loadEvents();
+        async function deleteEvent(id) {
+            if (!confirm('حذف این رویداد؟')) return;
+            try {
+                const res = await fetch(`${API_BASE}/teacher/events/${id}`, { method: 'DELETE', headers: authHeaders() });
+                const data = await res.json();
+                if (data.ok) { loadEvents(); } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
+        }
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return '';
+            return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
         }
     </script>
 </body>
