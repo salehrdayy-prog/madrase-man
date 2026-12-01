@@ -741,6 +741,188 @@ app.post("/api/teacher/classes/:id/attendance", authMiddleware("teacher"), check
   res.json({ ok: true, attendance: result.rows[0] });
 });
 
+// ================== گزارش‌گیری معلم ==================
+app.get("/api/teacher/reports", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
+  try {
+    const period = String(req.query.period || "daily");
+    const allowedPeriods = ["daily", "weekly", "monthly", "yearly"];
+
+    if (!allowedPeriods.includes(period)) {
+      return res.status(400).json({ ok: false, error: "نوع گزارش نامعتبر است" });
+    }
+
+    // تاریخ مرجع گزارش؛ در صورت ارسال نشدن، امروز در نظر گرفته می‌شود.
+    const dateInput = String(req.query.date || new Date().toISOString().slice(0, 10));
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+      return res.status(400).json({ ok: false, error: "فرمت تاریخ نامعتبر است" });
+    }
+
+    const referenceDate = new Date(`${dateInput}T12:00:00Z`);
+    if (Number.isNaN(referenceDate.getTime()) ||
+        referenceDate.toISOString().slice(0, 10) !== dateInput) {
+      return res.status(400).json({ ok: false, error: "تاریخ واردشده معتبر نیست" });
+    }
+
+    let startDate = new Date(referenceDate);
+    let endDate = new Date(referenceDate);
+
+    if (period === "weekly") {
+      const day = startDate.getUTCDay();
+      const difference = day === 0 ? 6 : day - 1;
+      startDate.setUTCDate(startDate.getUTCDate() - difference);
+      endDate = new Date(startDate);
+      endDate.setUTCDate(endDate.getUTCDate() + 6);
+    } else if (period === "monthly") {
+      startDate = new Date(Date.UTC(
+        referenceDate.getUTCFullYear(),
+        referenceDate.getUTCMonth(),
+        1
+      ));
+      endDate = new Date(Date.UTC(
+        referenceDate.getUTCFullYear(),
+        referenceDate.getUTCMonth() + 1,
+        0
+      ));
+    } else if (period === "yearly") {
+      startDate = new Date(Date.UTC(referenceDate.getUTCFullYear(), 0, 1));
+      endDate = new Date(Date.UTC(referenceDate.getUTCFullYear(), 11, 31));
+    }
+
+    const start = startDate.toISOString().slice(0, 10);
+    const end = endDate.toISOString().slice(0, 10);
+
+    // فقط کلاس‌های متعلق به معلم وارد گزارش می‌شوند.
+    let classesQuery = `
+      SELECT id, name, subject
+      FROM classes
+      WHERE teacher_id = $1
+    `;
+    const classParams = [req.user.id];
+
+    if (req.query.classId) {
+      const classId = parseInt(req.query.classId, 10);
+      if (!Number.isInteger(classId) || classId <= 0) {
+        return res.status(400).json({ ok: false, error: "شناسه کلاس نامعتبر است" });
+      }
+      classesQuery += " AND id = $2";
+      classParams.push(classId);
+    }
+
+    classesQuery += " ORDER BY name";
+    const classesResult = await pool.query(classesQuery, classParams);
+    const classes = [];
+
+    let totalStudents = 0;
+    let totalGrades = 0;
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    let totalLate = 0;
+
+    for (const cls of classesResult.rows) {
+      const studentsResult = await pool.query(
+        `SELECT id, name FROM students
+         WHERE class_id = $1 ORDER BY name`,
+        [cls.id]
+      );
+
+      const gradesResult = await pool.query(
+        `SELECT id, student_id, student_name, grade, date
+         FROM grades
+         WHERE class_id = $1 AND date >= $2 AND date <= $3
+         ORDER BY date, id`,
+        [cls.id, start, end]
+      );
+
+      const attendanceResult = await pool.query(
+        `SELECT id, student_id, date, status
+         FROM attendance
+         WHERE class_id = $1 AND date >= $2 AND date <= $3
+         ORDER BY date, id`,
+        [cls.id, start, end]
+      );
+
+      const students = studentsResult.rows.map(student => {
+        const studentGrades = gradesResult.rows.filter(
+          item => Number(item.student_id) === Number(student.id)
+        );
+
+        const studentAttendance = attendanceResult.rows.filter(
+          item => Number(item.student_id) === Number(student.id)
+        );
+
+        const attendanceStats = {
+          present: studentAttendance.filter(a =>
+            ["present", "حاضر"].includes(String(a.status).toLowerCase())
+          ).length,
+          absent: studentAttendance.filter(a =>
+            ["absent", "غایب"].includes(String(a.status).toLowerCase())
+          ).length,
+          late: studentAttendance.filter(a =>
+            ["late", "تاخیر", "تأخیر"].includes(String(a.status).toLowerCase())
+          ).length,
+          other: studentAttendance.filter(a =>
+            !["present", "حاضر", "absent", "غایب", "late", "تاخیر", "تأخیر"]
+              .includes(String(a.status).toLowerCase())
+          ).length
+        };
+
+        const gradeValues = studentGrades
+          .map(g => Number(g.grade))
+          .filter(Number.isFinite);
+
+        const average = gradeValues.length
+          ? Number((gradeValues.reduce((sum, value) => sum + value, 0) / gradeValues.length).toFixed(2))
+          : null;
+
+        totalStudents++;
+        totalGrades += studentGrades.length;
+        totalPresent += attendanceStats.present;
+        totalAbsent += attendanceStats.absent;
+        totalLate += attendanceStats.late;
+
+        return {
+          id: student.id,
+          name: student.name,
+          grades: studentGrades,
+          average,
+          attendance: studentAttendance,
+          attendanceStats
+        };
+      });
+
+      classes.push({
+        id: cls.id,
+        name: cls.name,
+        subject: cls.subject,
+        students,
+        studentCount: students.length,
+        gradeCount: gradesResult.rows.length,
+        attendanceCount: attendanceResult.rows.length
+      });
+    }
+
+    res.json({
+      ok: true,
+      period,
+      startDate: start,
+      endDate: end,
+      classes,
+      summary: {
+        classesCount: classes.length,
+        studentsCount: totalStudents,
+        gradesCount: totalGrades,
+        presentCount: totalPresent,
+        absentCount: totalAbsent,
+        lateCount: totalLate
+      }
+    });
+  } catch (error) {
+    console.error("Teacher report error:", error);
+    res.status(500).json({ ok: false, error: "خطا در تهیه گزارش" });
+  }
+});
+
 // تکالیف
 app.get("/api/teacher/assignments", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   const result = await pool.query(
