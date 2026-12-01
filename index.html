@@ -26,6 +26,25 @@
         .msg.error { color: #f85149; }
         .msg.success { color: #3fb950; }
         
+        /* پنل مالک */
+        .owner-panel { background: #0d1117; border: 2px solid #f85149; border-radius: 12px; padding: 20px; margin-top: 20px; display: none; }
+        .owner-panel h3 { color: #f85149; margin-bottom: 10px; }
+        .owner-close-btn { padding: 8px 20px; background: #30363d; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; margin-top: 10px; }
+        
+        /* کارت‌های مدیر در پنل مالک */
+        .admin-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+        .admin-card.expired { border-color: #f85149; background: rgba(248, 81, 73, 0.05); }
+        .admin-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 5px; }
+        .admin-card-name { color: #58a6ff; font-weight: bold; font-size: 14px; }
+        .admin-card-school { color: #8b949e; font-size: 12px; }
+        .admin-status { font-size: 11px; padding: 3px 8px; border-radius: 10px; font-weight: bold; }
+        .admin-status.active { background: #238636; color: white; }
+        .admin-status.expired { background: #da3633; color: white; }
+        .admin-timer { font-size: 12px; color: #d29922; margin: 6px 0; font-family: monospace; }
+        .admin-timer.danger { color: #f85149; }
+        .admin-card-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+        .admin-card-actions button { padding: 6px 12px; font-size: 12px; border-radius: 6px; width: auto; margin: 0; border: none; cursor: pointer; color: white; font-family: inherit; }
+
         /* مودال اشتراک */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
         .modal-overlay.show { display: flex; }
@@ -98,11 +117,197 @@
         </div>
     </div>
 
+    <!-- پنل مخفی مالک -->
+    <div class="owner-panel" id="ownerPanel">
+        <h3>🚨 پنل مخفی مالک</h3>
+        <p style="color:#8b949e; font-size:12px; margin-bottom:10px;">فقط برای مالک سیستم.</p>
+        <div class="input-group">
+            <label>نام کاربری مدیر</label>
+            <input type="text" id="ownerAdminUsername" placeholder="مثلاً: admin">
+        </div>
+        <div class="input-group">
+            <label>رمز عبور مدیر</label>
+            <input type="password" id="ownerAdminPassword" placeholder="رمز دلخواه">
+        </div>
+        <div class="input-group">
+            <label>نام مدرسه</label>
+            <input type="text" id="ownerSchoolName" placeholder="مثلاً: دبیرستان شهید بهشتی">
+        </div>
+        <button onclick="createAdminNow()" style="background:#f85149;">ساخت مدیر و تولید کد</button>
+        <button class="owner-close-btn" onclick="document.getElementById('ownerPanel').style.display='none'; document.getElementById('ownerMsg').innerText='';">بستن پنل</button>
+        <p id="ownerMsg" class="msg"></p>
+        <div id="ownerInfoBox" style="display:none; margin-top:15px; border-top:1px solid #30363d; padding-top:15px;">
+            <h4 style="margin-bottom:10px; color:#d29922;">📋 اطلاعات مدیر (برای ارسال در بله)</h4>
+            <textarea id="ownerInfoText" readonly onclick="this.select()" style="width:100%; height:150px; font-family:monospace;"></textarea>
+            <button onclick="copyOwnerInfo()" style="background:#1f6feb; padding:8px 20px; margin-top:10px;">📋 کپی اطلاعات</button>
+        </div>
+        <div id="adminsListBox" style="margin-top:20px; border-top:2px solid #30363d; padding-top:15px;">
+            <h4 style="margin-bottom:10px; color:#58a6ff;">📜 لیست تمام مدیران</h4>
+            <div id="adminsListContent">در حال بارگذاری...</div>
+            <button onclick="loadAdminsList()" style="background:#30363d; margin-top:10px;">🔄 بروزرسانی لیست</button>
+        </div>
+    </div>
+
     <script>
         const API_BASE = 'https://madrase-man.onrender.com/api'; // در صورت خرید دامنه، اینجا را تغییر دهید
 
         let currentRole = 'student';
+        let pressTimer = null;
+        const HOLD_TIME = 2500;
+        let ownerSecretCache = null;
 
+        window.onload = function() {
+            setupOwnerTrigger();
+        };
+
+        // ============================================
+        // پنل مالک: نگه داشتن ۲.۵ ثانیه روی عنوان
+        // ============================================
+        function setupOwnerTrigger() {
+            const titleEl = document.getElementById('mainTitle');
+            function startPress(e) {
+                if (e && e.type === 'touchstart' && e.touches && e.touches.length > 1) return;
+                clearTimeout(pressTimer);
+                pressTimer = setTimeout(async function() { await askAndVerifyOwnerSecret(); }, HOLD_TIME);
+            }
+            function cancelPress() { clearTimeout(pressTimer); }
+            titleEl.addEventListener('touchstart', startPress, { passive: true });
+            titleEl.addEventListener('touchend', cancelPress);
+            titleEl.addEventListener('touchcancel', cancelPress);
+            titleEl.addEventListener('touchmove', cancelPress, { passive: true });
+            titleEl.addEventListener('mousedown', startPress);
+            titleEl.addEventListener('mouseup', cancelPress);
+            titleEl.addEventListener('mouseleave', cancelPress);
+        }
+
+        async function askAndVerifyOwnerSecret() {
+            const code = prompt('🔒 رمز مالک را وارد کنید:');
+            if (!code) return;
+            try {
+                const res = await fetch(`${API_BASE}/verify-owner`, { 
+                    method: 'POST', 
+                    headers: { 'Content-Type': 'application/json' }, 
+                    body: JSON.stringify({ ownerSecret: code.trim() }) 
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    ownerSecretCache = code.trim();
+                    document.getElementById('ownerPanel').style.display = 'block';
+                    document.getElementById('ownerMsg').innerText = '';
+                    loadAdminsList();
+                    setTimeout(() => { document.getElementById('ownerPanel').scrollIntoView({ behavior: 'smooth' }); }, 100);
+                } else { 
+                    alert('❌ رمز مالک اشتباه است!'); 
+                }
+            } catch (err) { 
+                alert('❌ خطای شبکه! (شاید VPN لازمه یا سرور بیدار نیست)'); 
+            }
+        }
+
+        async function createAdminNow() {
+            const username = document.getElementById('ownerAdminUsername').value.trim();
+            const password = document.getElementById('ownerAdminPassword').value.trim();
+            const schoolName = document.getElementById('ownerSchoolName').value.trim();
+            if (!username || !password || !schoolName) { alert("لطفاً تمام فیلدها را پر کنید!"); return; }
+            if (!ownerSecretCache) { alert('❌ ابتدا باید رمز مالک را وارد کنید!'); return; }
+            
+            const btn = document.querySelector('.owner-panel button[onclick="createAdminNow()"]');
+            const originalText = btn.innerText;
+            btn.innerText = '⏳ در حال ساخت...'; btn.disabled = true;
+            const msgEl = document.getElementById('ownerMsg');
+            msgEl.innerText = 'در حال اتصال به سرور...'; msgEl.className = 'msg info';
+            
+            try {
+                const res = await fetch(`${API_BASE}/setup/admin`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ownerSecret: ownerSecretCache, username, password, schoolName })
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    msgEl.innerText = '✅ مدیر جدید ساخته شد!'; msgEl.className = 'msg success';
+                    const infoText = `🎓 اطلاعات ورود مدیر مدرسه\n\n📛 نام کاربری: ${username}\n🔑 رمز عبور: ${password}\n🏫 نام مدرسه: ${schoolName}\n🆔 کد اشتراک سالانه: ${data.admin.subscriptionCode}\n\n📅 اعتبار: یک سال از تاریخ امروز\n🌐 آدرس ورود: salehrdayy-prog.github.io/madrase-man\n\n⚠️ این اطلاعات را در جای امن نگه دارید.`;
+                    document.getElementById('ownerInfoText').value = infoText;
+                    document.getElementById('ownerInfoBox').style.display = 'block';
+                    document.getElementById('ownerAdminUsername').value = '';
+                    document.getElementById('ownerAdminPassword').value = '';
+                    document.getElementById('ownerSchoolName').value = '';
+                    loadAdminsList();
+                    setTimeout(() => { alert('✅ مدیر ساخته شد!\n\nحالا اطلاعات لاگین و کد اشتراک رو کپی کن و برای مدیر بفرست.'); }, 300);
+                } else { msgEl.innerText = data.error || '❌ خطا'; msgEl.className = 'msg error'; }
+            } catch (err) { msgEl.innerText = '❌ خطای شبکه: ' + err.message; msgEl.className = 'msg error'; }
+            finally { btn.innerText = originalText; btn.disabled = false; }
+        }
+
+        function copyOwnerInfo() { const t = document.getElementById('ownerInfoText'); t.select(); document.execCommand('copy'); alert('✅ اطلاعات کپی شد!'); }
+
+        async function loadAdminsList() {
+            const container = document.getElementById('adminsListContent');
+            if (!container) return;
+            if (!ownerSecretCache) { container.innerHTML = '<p style="color:#8b949e; text-align:center;">ابتدا رمز مالک را وارد کنید</p>'; return; }
+            container.innerHTML = '<p style="color:#8b949e; text-align:center;">در حال بارگذاری...</p>';
+            try {
+                const res = await fetch(`${API_BASE}/owner/admins`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerSecret: ownerSecretCache }) });
+                const data = await res.json();
+                if (!data.ok) { container.innerHTML = `<p style="color:#f85149; text-align:center;">${data.error}</p>`; return; }
+                if (data.admins.length === 0) { container.innerHTML = '<p style="color:#8b949e; text-align:center;">هنوز مدیری ساخته نشده است.</p>'; return; }
+                container.innerHTML = data.admins.map(admin => renderAdminCard(admin)).join('');
+                startTimers();
+            } catch (err) { container.innerHTML = `<p style="color:#f85149; text-align:center;">خطای شبکه: ${err.message}</p>`; }
+        }
+
+        function renderAdminCard(admin) {
+            const now = new Date();
+            const expiresAt = admin.subscription_expires_at ? new Date(admin.subscription_expires_at) : null;
+            const isExpired = !admin.subscription_active || (expiresAt && expiresAt < now);
+            return `
+                <div class="admin-card ${isExpired ? 'expired' : ''}" data-expires="${admin.subscription_expires_at || ''}">
+                    <div class="admin-card-header">
+                        <div><div class="admin-card-name">👤 ${admin.username}</div><div class="admin-card-school">🏫 ${admin.school_name}</div></div>
+                        <div><span class="admin-status ${isExpired ? 'expired' : 'active'}">${isExpired ? '❌ منقضی' : '✅ فعال'}</span></div>
+                    </div>
+                    <div class="admin-timer" data-timer="${admin.id}">${expiresAt ? '⏳ در حال محاسبه...' : '⏳ بدون تاریخ انقضا'}</div>
+                    <div style="font-size:11px; color:#8b949e;">🆔 کد اشتراک: <span style="direction:ltr; display:inline-block;">${admin.subscription_code}</span><br>👨‍🏫 ${admin.teacher_count} معلم</div>
+                    <div class="admin-card-actions">
+                        <button onclick="renewAdmin(${admin.id})" style="background:#238636;">🔄 تمدید ۱ ساله</button>
+                        <button onclick="deleteAdmin(${admin.id}, '${admin.username.replace(/'/g, "\\'")}')" style="background:#da3633;">🗑️ حذف کامل</button>
+                    </div>
+                </div>`;
+        }
+
+        function startTimers() {
+            document.querySelectorAll('.admin-timer').forEach(el => {
+                const card = el.closest('.admin-card');
+                const expiresStr = card.dataset.expires;
+                if (!expiresStr) { el.innerText = '⏳ بدون تاریخ انقضا'; return; }
+                const expiresAt = new Date(expiresStr); const now = new Date(); const diffMs = expiresAt - now;
+                if (diffMs <= 0) { el.innerText = '⏰ منقضی شده'; el.classList.add('danger'); return; }
+                const days = Math.floor(diffMs / (1000 * 60 * 60 * 24)); const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                el.innerText = `⏳ ${days} روز و ${hours} ساعت باقی‌مانده`;
+                if (days < 30) el.classList.add('danger');
+            });
+        }
+
+        async function renewAdmin(adminId) {
+            if (!confirm('آیا از تمدید ۱ ساله این مدیر مطمئن هستید؟')) return;
+            try {
+                const res = await fetch(`${API_BASE}/owner/renew-admin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerSecret: ownerSecretCache, adminId }) });
+                const data = await res.json();
+                if (data.ok) { alert('✅ اشتراک تمدید شد!'); loadAdminsList(); } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
+        }
+
+        async function deleteAdmin(adminId, adminName) {
+            if (!confirm(`⚠️ آیا از حذف کامل مدیر «${adminName}» مطمئن هستید؟\n\n❗ تمام معلم‌ها، کلاس‌ها و دانش‌آموزان این مدیر هم حذف می‌شوند!`)) return;
+            try {
+                const res = await fetch(`${API_BASE}/owner/delete-admin`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerSecret: ownerSecretCache, adminId }) });
+                const data = await res.json();
+                if (data.ok) { alert(`✅ مدیر «${data.deleted.username}» و تمام اطلاعات وابسته حذف شد.`); loadAdminsList(); } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
+        }
+
+        // ============================================
+        // منطق ورود
+        // ============================================
         function setRole(role) {
             currentRole = role;
             document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
@@ -159,8 +364,6 @@
                     
                     if (data.user.mustChangePassword) {
                         alert('🔐 شما باید در اولین ورود، رمز عبور خود را تغییر دهید.');
-                        // هدایت به صفحه تغییر رمز (در این کد ساده‌سازی شده، می‌توانید صفحه جدا بسازید)
-                        // window.location.href = 'change-password.html';
                     }
 
                     if (data.user.role === 'admin') window.location.href = 'admin.html';
@@ -175,7 +378,7 @@
                     }
                 }
             } catch (e) {
-                err.innerText = 'خطای شبکه (VPN خود را روشن کنید یا دامنه را بررسی کنید): ' + e.message;
+                err.innerText = 'خطای شبکه (VPN خود را روشن کنید): ' + e.message;
                 err.classList.remove('hidden');
             } finally {
                 btn.innerText = 'ورود به داشبورد'; btn.disabled = false;
