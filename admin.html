@@ -7,57 +7,51 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: tahoma, sans-serif; }
         body { background: #0d1117; color: #c9d1d9; padding: 15px; min-height: 100vh; }
-        .container { max-width: 700px; margin: auto; }
-
+        .container { max-width: 800px; margin: auto; }
         .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .top-bar h2 { color: #d29922; font-size: 20px; }
         .logout-btn { padding: 8px 18px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
-
+        
         .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
-
+        
         input, textarea, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
         input:focus { border-color: #58a6ff; }
-
+        
         button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
-
         .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
         .form-row > div { flex: 1; min-width: 120px; }
         .form-row label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 5px; }
 
-        .teacher-card {
-            background: #0d1117; padding: 12px 15px;
-            border-radius: 8px; border: 1px solid #30363d;
-            margin-bottom: 8px;
-            display: flex; justify-content: space-between;
-            align-items: center; gap: 10px; flex-wrap: wrap;
-        }
-
+        .teacher-card { background: #0d1117; padding: 12px 15px; border-radius: 8px; border: 1px solid #30363d; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
         .teacher-info { flex: 1; }
         .teacher-username { color: #3fb950; font-weight: bold; font-size: 14px; }
         .teacher-meta { color: #8b949e; font-size: 12px; margin-top: 3px; }
-
-        .teacher-actions { display: flex; gap: 5px; }
-        .teacher-actions button {
-            padding: 6px 12px; border-radius: 6px; border: none;
-            cursor: pointer; font-family: inherit; font-size: 12px;
-            color: white;
-        }
+        .teacher-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+        .teacher-actions button { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; }
+        .btn-details { background: #1f6feb; }
+        .btn-reset { background: #d29922; }
         .btn-delete { background: #da3633; }
 
-        .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
-        .loading { text-align: center; color: #58a6ff; padding: 15px; }
-
-        .msg { margin-top: 10px; font-size: 13px; text-align: center; min-height: 20px; }
-        .msg.success { color: #3fb950; }
-        .msg.error { color: #f85149; }
-
-        .created-teacher-info {
-            background: rgba(35, 134, 54, 0.15); border: 1px solid #238636;
-            border-radius: 8px; padding: 12px; margin-top: 12px;
-            font-size: 13px; line-height: 1.8;
-        }
-        .created-teacher-info strong { color: #3fb950; }
+        /* مودال‌ها */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
+        .modal-overlay.show { display: flex; }
+        .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; }
+        .modal-box h3 { color: #58a6ff; margin-bottom: 15px; }
+        .modal-close { padding: 10px 20px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; margin-top: 15px; width: 100%; font-family: inherit; }
+        
+        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .info-item { background: #0d1117; padding: 10px; border-radius: 8px; border: 1px solid #30363d; font-size: 13px; }
+        .info-item strong { color: #58a6ff; display: block; margin-bottom: 5px; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+        th, td { padding: 8px; border-bottom: 1px solid #30363d; text-align: right; }
+        th { color: #d29922; background: #0d1117; }
+        
+        .class-accordion { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; margin-bottom: 10px; }
+        .class-header { padding: 10px; cursor: pointer; display: flex; justify-content: space-between; font-weight: bold; color: #3fb950; }
+        .class-body { padding: 10px; display: none; border-top: 1px solid #30363d; }
+        .class-body.show { display: block; }
     </style>
 </head>
 <body>
@@ -65,86 +59,81 @@
     <div class="container">
         <div class="top-bar">
             <h2>👔 پنل مدیریت مدیر</h2>
-            <button class="logout-btn" onclick="logout()">🚪 خروج</button>
+            <div style="display:flex; gap:10px;">
+                <button onclick="openChangePassModal()" style="background:#1f6feb; color:white; border:none; border-radius:8px; padding:8px 15px; cursor:pointer; font-family:inherit;">🔐 تغییر رمز</button>
+                <button class="logout-btn" onclick="logout()">🚪 خروج</button>
+            </div>
         </div>
 
         <div class="admin-box" style="background: linear-gradient(135deg, rgba(31, 111, 235, 0.15), rgba(0, 0, 0, 0.3)); border-color: #1f6feb;">
             <h3 id="welcomeMsg">👋 خوش آمدید</h3>
             <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg">در حال بارگذاری...</p>
+            <div id="subStatusMsg" style="margin-top:10px; font-size:12px; color:#d29922;"></div>
         </div>
 
         <div class="admin-box">
             <h3>➕ ساخت معلم جدید</h3>
             <div class="form-row">
-                <div>
-                    <label>نام کاربری معلم</label>
-                    <input type="text" id="newTeacherUsername" placeholder="مثلاً: ostad_ahmadi">
-                </div>
-                <div>
-                    <label>رمز عبور معلم</label>
-                    <input type="text" id="newTeacherPassword" placeholder="مثلاً: 12345">
-                </div>
-                <div>
-                    <label>نام مدرسه</label>
-                    <input type="text" id="newTeacherSchool" placeholder="مثلاً: دبیرستان شهید بهشتی">
-                </div>
+                <div><label>نام کاربری معلم</label><input type="text" id="newTeacherUsername" placeholder="مثلاً: ostad_ahmadi"></div>
+                <div><label>نام مدرسه</label><input type="text" id="newTeacherSchool" placeholder="مثلاً: دبیرستان شهید کریمی"></div>
             </div>
-            <button class="primary" onclick="createTeacher()" style="margin-top: 12px;">
-                👨‍🏫 ساخت معلم
-            </button>
-            <div id="createdTeacherInfo" style="display: none;"></div>
+            <button class="primary" onclick="createTeacher()" style="margin-top: 12px;">👨‍🏫 ساخت معلم (با رمز تصادفی)</button>
+            <div id="createdTeacherInfo" style="margin-top:10px;"></div>
         </div>
 
         <div class="admin-box">
             <h3>📋 لیست معلم‌ها</h3>
-            <div id="teachersList">
-                <div class="loading">در حال بارگذاری...</div>
-            </div>
+            <div id="teachersList"><div style="text-align:center; padding:15px; color:#58a6ff;">در حال بارگذاری...</div></div>
         </div>
+    </div>
 
-        <div class="admin-box">
-            <h3>📊 گزارش جامع</h3>
-            <button class="primary" onclick="loadReport()" style="background: #1f6feb;">
-                📈 مشاهده گزارش کلاس‌ها
-            </button>
-            <div id="reportContent" style="margin-top: 15px;"></div>
+    <!-- مودال جزئیات معلم -->
+    <div class="modal-overlay" id="detailsModal">
+        <div class="modal-box">
+            <h3 id="detailsTitle">جزئیات معلم</h3>
+            <div id="detailsContent"></div>
+            <button class="modal-close" onclick="document.getElementById('detailsModal').classList.remove('show')">بستن</button>
+        </div>
+    </div>
+
+    <!-- مودال نمایش رمز موقت -->
+    <div class="modal-overlay" id="passModal">
+        <div class="modal-box" style="text-align:center; border-color:#238636;">
+            <h3 style="color:#3fb950;">✅ رمز موقت تولید شد</h3>
+            <p style="color:#8b949e; margin-bottom:15px; font-size:13px;">این رمز فقط یک بار نمایش داده می‌شود. لطفاً آن را کپی کرده و به کاربر بدهید. کاربر در اولین ورود باید آن را تغییر دهد.</p>
+            <div id="tempPassDisplay" style="font-size:24px; font-family:monospace; background:#0d1117; padding:15px; border-radius:8px; color:#d29922; font-weight:bold; direction:ltr; margin-bottom:15px;"></div>
+            <button onclick="navigator.clipboard.writeText(document.getElementById('tempPassDisplay').innerText); alert('کپی شد!')" style="background:#1f6feb; color:white; padding:10px; border:none; border-radius:8px; cursor:pointer; margin-bottom:10px;">📋 کپی رمز</button>
+            <button class="modal-close" onclick="document.getElementById('passModal').classList.remove('show')">بستن</button>
+        </div>
+    </div>
+
+    <!-- مودال تغییر رمز خود مدیر -->
+    <div class="modal-overlay" id="changePassModal">
+        <div class="modal-box">
+            <h3>🔐 تغییر رمز عبور</h3>
+            <div class="input-group" style="margin-bottom:10px;">
+                <label style="font-size:12px; color:#8b949e;">رمز فعلی</label>
+                <input type="password" id="oldPass" placeholder="رمز فعلی">
+            </div>
+            <div class="input-group" style="margin-bottom:10px;">
+                <label style="font-size:12px; color:#8b949e;">رمز جدید (حداقل ۶ کاراکتر)</label>
+                <input type="password" id="newPass" placeholder="رمز جدید">
+            </div>
+            <button class="primary" onclick="changeMyPassword()">ثبت تغییر</button>
+            <button class="modal-close" onclick="document.getElementById('changePassModal').classList.remove('show')">انصراف</button>
         </div>
     </div>
 
     <script>
         const API_BASE = 'https://madrase-man.onrender.com/api';
-
         const token = localStorage.getItem('authToken');
         const currentUserStr = localStorage.getItem('currentUser');
 
-        if (!token || !currentUserStr) {
-            alert('لطفاً ابتدا وارد شوید.');
-            window.location.href = 'index.html';
-            throw new Error('No auth');
-        }
+        if (!token || !currentUserStr) { window.location.href = 'index.html'; throw new Error('No auth'); }
+        let currentUser = JSON.parse(currentUserStr);
+        if (currentUser.role !== 'admin') { window.location.href = 'index.html'; throw new Error('Not admin'); }
 
-        let currentUser;
-        try {
-            currentUser = JSON.parse(currentUserStr);
-        } catch (e) {
-            alert('اطلاعات کاربر نامعتبر است.');
-            localStorage.clear();
-            window.location.href = 'index.html';
-            throw new Error('Bad user');
-        }
-
-        if (currentUser.role !== 'admin') {
-            alert('دسترسی فقط برای مدیران.');
-            window.location.href = 'index.html';
-            throw new Error('Not admin');
-        }
-
-        function authHeaders() {
-            return {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + token
-            };
-        }
+        function authHeaders() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }; }
 
         window.onload = function() {
             document.getElementById('welcomeMsg').innerText = `👋 خوش آمدید، ${currentUser.username}`;
@@ -154,166 +143,149 @@
 
         async function loadTeachers() {
             const container = document.getElementById('teachersList');
-            container.innerHTML = '<div class="loading">در حال بارگذاری...</div>';
-
             try {
-                const res = await fetch(API_BASE + '/admin/teachers', {
-                    headers: authHeaders()
-                });
+                const res = await fetch(API_BASE + '/admin/teachers', { headers: authHeaders() });
                 const data = await res.json();
-
-                if (!data.ok) {
-                    container.innerHTML = `<div class="empty-state">${data.error}</div>`;
-                    return;
-                }
-
-                if (data.teachers.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز معلمی ساخته نشده است.</div>';
-                    return;
-                }
+                if (!data.ok) { container.innerHTML = `<p style="color:#f85149;">${data.error}</p>`; return; }
+                
+                if (data.teachers.length === 0) { container.innerHTML = '<p style="color:#8b949e;">هنوز معلمی ساخته نشده است.</p>'; return; }
 
                 container.innerHTML = data.teachers.map(t => `
                     <div class="teacher-card">
                         <div class="teacher-info">
-                            <div class="teacher-username">👨‍🏫 ${escapeHtml(t.username)}</div>
-                            <div class="teacher-meta">
-                                ${t.school_name ? escapeHtml(t.school_name) : ''}
-                                • ${t.class_count} کلاس
-                            </div>
-                            ${t.password_plain ? `<div style="margin-top:6px; font-size:13px;">🔑 رمز: <span style="color:#facc15; font-family:monospace; background:rgba(250,204,21,0.15); padding:2px 8px; border-radius:6px;">${escapeHtml(t.password_plain)}</span></div>` : ''}
+                            <div class="teacher-username">👨‍🏫 ${t.username}</div>
+                            <div class="teacher-meta">🏫 ${t.school_name || '—'} • ${t.class_count} کلاس</div>
                         </div>
                         <div class="teacher-actions">
-                            <button class="btn-delete" onclick="deleteTeacher(${t.id}, '${escapeHtml(t.username).replace(/'/g, "\\'")}')">🗑️ حذف</button>
+                            <button class="btn-details" onclick="viewTeacherDetails(${t.id}, '${t.username}')">مشاهده جزئیات بیشتر</button>
+                            <button class="btn-reset" onclick="resetTeacherPass(${t.id})">🔄 بازنشانی رمز</button>
+                            <button class="btn-delete" onclick="deleteTeacher(${t.id})">🗑️ حذف</button>
                         </div>
                     </div>
                 `).join('');
             } catch (err) {
-                container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`;
+                container.innerHTML = `<p style="color:#f85149;">خطای شبکه: ${err.message}</p>`;
             }
         }
 
         async function createTeacher() {
             const username = document.getElementById('newTeacherUsername').value.trim();
-            const password = document.getElementById('newTeacherPassword').value.trim();
-            const schoolName = document.getElementById('newTeacherSchool').value.trim() || currentUser.schoolName;
-
-            if (!username || !password) {
-                alert('لطفاً نام کاربری و رمز را وارد کنید!');
-                return;
-            }
+            const schoolName = document.getElementById('newTeacherSchool').value.trim();
+            if (!username) { alert('نام کاربری الزامی است!'); return; }
 
             try {
                 const res = await fetch(API_BASE + '/admin/teachers', {
-                    method: 'POST',
-                    headers: authHeaders(),
-                    body: JSON.stringify({ username, password, schoolName })
+                    method: 'POST', headers: authHeaders(),
+                    body: JSON.stringify({ username, schoolName })
                 });
                 const data = await res.json();
-
                 if (data.ok) {
-                    document.getElementById('createdTeacherInfo').style.display = 'block';
-                    document.getElementById('createdTeacherInfo').innerHTML = `
-                        <div class="created-teacher-info">
-                            ✅ معلم ساخته شد!<br>
-                            👤 نام کاربری: <strong>${escapeHtml(username)}</strong><br>
-                            🔑 رمز عبور: <strong>${escapeHtml(password)}</strong><br>
-                            🏫 مدرسه: ${escapeHtml(schoolName)}
-                        </div>
-                    `;
-
                     document.getElementById('newTeacherUsername').value = '';
-                    document.getElementById('newTeacherPassword').value = '';
                     document.getElementById('newTeacherSchool').value = '';
-
+                    document.getElementById('tempPassDisplay').innerText = data.tempPassword;
+                    document.getElementById('passModal').classList.add('show');
                     loadTeachers();
-                } else {
-                    alert('❌ ' + data.error);
-                }
-            } catch (err) {
-                alert('❌ خطای شبکه: ' + err.message);
-            }
+                } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
 
-        async function deleteTeacher(id, name) {
-            if (!confirm(`آیا از حذف معلم «${name}» مطمئن هستید؟\n\nتمام کلاس‌ها و دانش‌آموزان این معلم هم حذف می‌شوند.`)) return;
-
+        async function resetTeacherPass(id) {
+            if (!confirm('آیا مطمئن هستید؟ رمز قبلی معلم باطل می‌شود.')) return;
             try {
-                const res = await fetch(`${API_BASE}/admin/teachers/${id}`, {
-                    method: 'DELETE',
-                    headers: authHeaders()
-                });
+                const res = await fetch(`${API_BASE}/admin/reset-teacher-password/${id}`, { method: 'POST', headers: authHeaders() });
                 const data = await res.json();
-
                 if (data.ok) {
-                    alert('✅ معلم حذف شد');
-                    loadTeachers();
+                    document.getElementById('tempPassDisplay').innerText = data.tempPassword;
+                    document.getElementById('passModal').classList.add('show');
+                } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
+        }
+
+        async function deleteTeacher(id) {
+            if (!confirm('حذف این معلم و تمام کلاس‌هایش؟')) return;
+            try {
+                const res = await fetch(`${API_BASE}/admin/teachers/${id}`, { method: 'DELETE', headers: authHeaders() });
+                if ((await res.json()).ok) { loadTeachers(); } else { alert('خطا در حذف'); }
+            } catch (err) { alert('❌ خطای شبکه'); }
+        }
+
+        // ۱۳. مشاهده جزئیات معلم
+        async function viewTeacherDetails(id, username) {
+            document.getElementById('detailsTitle').innerText = `جزئیات معلم: ${username}`;
+            document.getElementById('detailsContent').innerHTML = '<p style="color:#58a6ff;">در حال دریافت اطلاعات...</p>';
+            document.getElementById('detailsModal').classList.add('show');
+
+            try {
+                const res = await fetch(`${API_BASE}/admin/teacher-details/${id}`, { headers: authHeaders() });
+                const data = await res.json();
+                
+                if (!data.ok) { document.getElementById('detailsContent').innerHTML = `<p style="color:#f85149;">${data.error}</p>`; return; }
+
+                let html = `
+                    <div class="info-grid">
+                        <div class="info-item"><strong>نام معلم</strong>${data.teacher.username}</div>
+                        <div class="info-item"><strong>مدرسه</strong>${data.teacher.school_name || '—'}</div>
+                        <div class="info-item"><strong>تعداد کلاس</strong>${data.stats.classesCount}</div>
+                        <div class="info-item"><strong>کل دانش‌آموزان</strong>${data.stats.studentsCount}</div>
+                    </div>
+                `;
+
+                if (data.classes.length === 0) {
+                    html += '<p style="color:#8b949e; text-align:center;">هنوز کلاسی ساخته نشده است.</p>';
                 } else {
-                    alert('❌ ' + data.error);
+                    data.classes.forEach(c => {
+                        const studentCount = c.students.length;
+                        const gradesCount = c.grades.length;
+                        
+                        html += `
+                            <div class="class-accordion">
+                                <div class="class-header" onclick="this.nextElementSibling.classList.toggle('show')">
+                                    <span>📚 ${c.name} (${c.subject || 'بدون درس'})</span>
+                                    <span>👥 ${studentCount} دانش‌آموز</span>
+                                </div>
+                                <div class="class-body">
+                                    <h4 style="color:#d29922; font-size:12px; margin-bottom:5px;">نمرات ثبت‌شده (${gradesCount}):</h4>
+                                    ${gradesCount === 0 ? '<p style="font-size:11px; color:#8b949e;">هنوز نمره‌ای ثبت نشده است.</p>' : `
+                                        <table>
+                                            <tr><th>دانش‌آموز</th><th>نمره</th><th>تاریخ</th></tr>
+                                            ${c.grades.map(g => `<tr><td>${g.student_name}</td><td style="color:#3fb950;">${g.grade}</td><td>${g.date}</td></tr>`).join('')}
+                                        </table>
+                                    `}
+                                    <h4 style="color:#d29922; font-size:12px; margin-top:10px; margin-bottom:5px;">لیست دانش‌آموزان:</h4>
+                                    <p style="font-size:12px; color:#c9d1d9;">${c.students.map(s => s.name).join(' ، ') || 'خالی'}</p>
+                                </div>
+                            </div>
+                        `;
+                    });
                 }
+                document.getElementById('detailsContent').innerHTML = html;
             } catch (err) {
-                alert('❌ خطای شبکه: ' + err.message);
+                document.getElementById('detailsContent').innerHTML = `<p style="color:#f85149;">خطای شبکه: ${err.message}</p>`;
             }
         }
 
-        async function loadReport() {
-            const container = document.getElementById('reportContent');
-            container.innerHTML = '<div class="loading">در حال بارگذاری گزارش...</div>';
+        // تغییر رمز مدیر
+        function openChangePassModal() { document.getElementById('changePassModal').classList.add('show'); }
+        
+        async function changeMyPassword() {
+            const oldP = document.getElementById('oldPass').value.trim();
+            const newP = document.getElementById('newPass').value.trim();
+            if (!oldP || !newP || newP.length < 6) { alert('رمز جدید باید حداقل ۶ کاراکتر باشد'); return; }
 
             try {
-                const res = await fetch(API_BASE + '/admin/report', {
-                    headers: authHeaders()
+                const res = await fetch(`${API_BASE}/user/change-password`, {
+                    method: 'POST', headers: authHeaders(),
+                    body: JSON.stringify({ oldPassword: oldP, newPassword: newP })
                 });
                 const data = await res.json();
-
-                if (!data.ok) {
-                    container.innerHTML = `<div class="empty-state">${data.error}</div>`;
-                    return;
-                }
-
-                if (data.rows.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز کلاسی ساخته نشده است.</div>';
-                    return;
-                }
-
-                let html = '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
-                html += '<thead><tr style="background:#0d1117;">';
-                html += '<th style="padding:8px; text-align:right; color:#58a6ff;">معلم</th>';
-                html += '<th style="padding:8px; text-align:right; color:#58a6ff;">کلاس</th>';
-                html += '<th style="padding:8px; text-align:center; color:#58a6ff;">دانش‌آموز</th>';
-                html += '<th style="padding:8px; text-align:center; color:#58a6ff;">میانگین</th>';
-                html += '</tr></thead><tbody>';
-
-                data.rows.forEach(r => {
-                    const avg = r.avg_grade ? parseFloat(r.avg_grade).toFixed(2) : '—';
-                    html += `<tr style="border-bottom:1px solid #30363d;">
-                        <td style="padding:8px; color:#3fb950;">${escapeHtml(r.username)}</td>
-                        <td style="padding:8px;">${escapeHtml(r.class_name || '—')}</td>
-                        <td style="padding:8px; text-align:center;">${r.student_count || 0}</td>
-                        <td style="padding:8px; text-align:center; color:#58a6ff; font-weight:bold;">${avg}</td>
-                    </tr>`;
-                });
-
-                html += '</tbody></table>';
-                container.innerHTML = html;
-            } catch (err) {
-                container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`;
-            }
+                if (data.ok) { alert('✅ رمز با موفقیت تغییر کرد. لطفاً دوباره وارد شوید.'); logout(); } 
+                else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه'); }
         }
 
         function logout() {
-            if (!confirm('آیا می‌خواهید خارج شوید؟')) return;
             localStorage.clear();
             window.location.href = 'index.html';
-        }
-
-        function escapeHtml(text) {
-            if (text === null || text === undefined) return '';
-            return String(text)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
         }
     </script>
 </body>

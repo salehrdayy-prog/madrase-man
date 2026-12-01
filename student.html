@@ -8,28 +8,24 @@
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: tahoma, sans-serif; }
         body { background: #0d1117; color: #c9d1d9; padding: 15px; min-height: 100vh; }
         .container { max-width: 700px; margin: auto; }
-
         .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .top-bar h2 { color: #8957e5; font-size: 20px; }
         .logout-btn { padding: 8px 18px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
-
+        
         .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
-
+        
         table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
         th { background: #0d1117; color: #58a6ff; padding: 10px; text-align: right; }
         td { padding: 10px; border-bottom: 1px solid #30363d; }
 
-        .empty-state { text-align: center; color: #8b949e; padding: 20px; font-size: 13px; }
-        .loading { text-align: center; color: #58a6ff; padding: 15px; }
-
-        .stat-card {
-            background: #0d1117; padding: 15px; border-radius: 10px;
-            text-align: center; flex: 1; min-width: 100px;
-            border: 1px solid #30363d;
-        }
+        .stat-card { background: #0d1117; padding: 15px; border-radius: 10px; text-align: center; flex: 1; min-width: 100px; border: 1px solid #30363d; }
         .stat-card .num { font-size: 26px; font-weight: bold; color: #58a6ff; margin-bottom: 4px; }
         .stat-card .label { font-size: 12px; color: #8b949e; }
+        
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
+        .modal-overlay.show { display: flex; }
+        .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 400px; }
     </style>
 </head>
 <body>
@@ -37,7 +33,10 @@
     <div class="container">
         <div class="top-bar">
             <h2>👨‍🎓 پنل دانش‌آموز</h2>
-            <button class="logout-btn" onclick="logout()">🚪 خروج</button>
+            <div style="display:flex; gap:8px;">
+                <button onclick="document.getElementById('changePassModal').classList.add('show')" style="background:#1f6feb; color:white; border:none; border-radius:8px; padding:8px 15px; cursor:pointer; font-family:inherit;">🔐 تغییر رمز</button>
+                <button class="logout-btn" onclick="logout()">🚪 خروج</button>
+            </div>
         </div>
 
         <div class="admin-box" style="background: linear-gradient(135deg, rgba(137, 87, 229, 0.15), rgba(0, 0, 0, 0.3)); border-color: #8957e5;">
@@ -45,51 +44,30 @@
             <p style="color: #8b949e; font-size: 13px;" id="classNameMsg"></p>
         </div>
 
-        <!-- آمار -->
         <div class="admin-box">
             <h3>📊 آمار من</h3>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                <div class="stat-card">
-                    <div class="num" id="avgGrade">—</div>
-                    <div class="label">معدل</div>
-                </div>
-                <div class="stat-card">
-                    <div class="num" id="gradeCount">0</div>
-                    <div class="label">تعداد نمره</div>
-                </div>
-                <div class="stat-card">
-                    <div class="num" id="presentCount" style="color:#3fb950;">0</div>
-                    <div class="label">حاضر</div>
-                </div>
-                <div class="stat-card">
-                    <div class="num" id="absentCount" style="color:#f85149;">0</div>
-                    <div class="label">غایب</div>
-                </div>
+                <div class="stat-card"><div class="num" id="avgGrade">—</div><div class="label">معدل</div></div>
+                <div class="stat-card"><div class="num" id="gradeCount">0</div><div class="label">تعداد نمره</div></div>
+                <div class="stat-card"><div class="num" id="presentCount" style="color:#3fb950;">0</div><div class="label">حاضر</div></div>
+                <div class="stat-card"><div class="num" id="absentCount" style="color:#f85149;">0</div><div class="label">غایب</div></div>
             </div>
         </div>
 
-        <!-- نمرات -->
         <div class="admin-box">
             <h3>📝 نمرات من</h3>
-            <div id="gradesList"><div class="loading">در حال بارگذاری...</div></div>
+            <div id="gradesList"><p style="color:#58a6ff;">در حال بارگذاری...</p></div>
         </div>
+    </div>
 
-        <!-- حضور و غیاب -->
-        <div class="admin-box">
-            <h3>📋 حضور و غیاب</h3>
-            <div id="attendanceList"><div class="loading">در حال بارگذاری...</div></div>
-        </div>
-
-        <!-- تکالیف -->
-        <div class="admin-box">
-            <h3>📚 تکالیف</h3>
-            <div id="assignmentsList"><div class="loading">در حال بارگذاری...</div></div>
-        </div>
-
-        <!-- رویدادها -->
-        <div class="admin-box">
-            <h3>📅 رویدادها</h3>
-            <div id="eventsList"><div class="loading">در حال بارگذاری...</div></div>
+    <!-- مودال تغییر رمز -->
+    <div class="modal-overlay" id="changePassModal">
+        <div class="modal-box">
+            <h3 style="color:#58a6ff; margin-bottom:15px;">🔐 تغییر رمز عبور</h3>
+            <div style="margin-bottom:10px;"><label style="font-size:12px; color:#8b949e;">رمز فعلی</label><input type="password" id="oldPass" placeholder="رمز فعلی" style="width:100%; padding:10px; margin-top:5px; background:#0d1117; border:1px solid #30363d; color:white; border-radius:6px;"></div>
+            <div style="margin-bottom:15px;"><label style="font-size:12px; color:#8b949e;">رمز جدید (حداقل ۶ کاراکتر)</label><input type="password" id="newPass" placeholder="رمز جدید" style="width:100%; padding:10px; margin-top:5px; background:#0d1117; border:1px solid #30363d; color:white; border-radius:6px;"></div>
+            <button onclick="changeMyPassword()" style="width:100%; padding:12px; background:#238636; color:white; border:none; border-radius:8px; cursor:pointer; font-family:inherit;">ثبت تغییر</button>
+            <button onclick="document.getElementById('changePassModal').classList.remove('show')" style="width:100%; padding:10px; background:#da3633; color:white; border:none; border-radius:8px; cursor:pointer; margin-top:10px; font-family:inherit;">انصراف</button>
         </div>
     </div>
 
@@ -99,26 +77,16 @@
         const currentUserStr = localStorage.getItem('currentUser');
 
         if (!token || !currentUserStr) { window.location.href = 'index.html'; throw new Error('No auth'); }
-
-        let currentUser;
-        try { currentUser = JSON.parse(currentUserStr); } catch (e) { localStorage.clear(); window.location.href = 'index.html'; throw new Error('Bad user'); }
-
+        let currentUser = JSON.parse(currentUserStr);
         if (currentUser.role !== 'student') { window.location.href = 'index.html'; throw new Error('Not student'); }
 
-        function authHeaders() {
-            return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
-        }
+        function authHeaders() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }; }
 
-        window.onload = async function() {
+        window.onload = function() {
             document.getElementById('welcomeMsg').innerText = `👋 خوش آمدید، ${currentUser.name}`;
             document.getElementById('classNameMsg').innerText = `📚 کلاس: ${currentUser.className || '—'}`;
-
-            await Promise.all([
-                loadGrades(),
-                loadAttendance(),
-                loadAssignments(),
-                loadEvents()
-            ]);
+            loadGrades();
+            loadAttendance();
         };
 
         async function loadGrades() {
@@ -126,122 +94,50 @@
             try {
                 const res = await fetch(API_BASE + '/student/grades', { headers: authHeaders() });
                 const data = await res.json();
-
-                if (!data.ok) { container.innerHTML = `<div class="empty-state">${data.error}</div>`; return; }
-                if (data.grades.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز نمره‌ای ثبت نشده است.</div>';
-                    document.getElementById('avgGrade').innerText = '—';
-                    document.getElementById('gradeCount').innerText = '0';
-                    return;
-                }
+                if (!data.ok) { container.innerHTML = `<p style="color:#f85149;">${data.error}</p>`; return; }
+                if (data.grades.length === 0) { container.innerHTML = '<p style="color:#8b949e;">هنوز نمره‌ای ثبت نشده است.</p>'; return; }
 
                 let total = 0;
                 data.grades.forEach(g => total += parseFloat(g.grade));
-                const avg = (total / data.grades.length).toFixed(2);
-
-                document.getElementById('avgGrade').innerText = avg;
+                document.getElementById('avgGrade').innerText = (total / data.grades.length).toFixed(2);
                 document.getElementById('gradeCount').innerText = data.grades.length;
 
-                let html = '<table><thead><tr><th>نمره</th><th>وضعیت</th><th>تاریخ</th></tr></thead><tbody>';
+                let html = '<table><tr><th>نمره</th><th>وضعیت</th><th>تاریخ</th></tr>';
                 data.grades.forEach(g => {
                     const status = parseFloat(g.grade) >= 10 ? '✅ قبول' : '❌ مردود';
-                    html += `<tr>
-                        <td style="font-weight:bold; color:#58a6ff;">${g.grade}</td>
-                        <td>${status}</td>
-                        <td style="font-size:11px; color:#8b949e;">${escapeHtml(g.date)}</td>
-                    </tr>`;
+                    html += `<tr><td style="font-weight:bold; color:#58a6ff;">${g.grade}</td><td>${status}</td><td style="font-size:11px; color:#8b949e;">${g.date}</td></tr>`;
                 });
-                html += '</tbody></table>';
+                html += '</table>';
                 container.innerHTML = html;
-            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
+            } catch (err) { container.innerHTML = `<p style="color:#f85149;">خطای شبکه</p>`; }
         }
 
         async function loadAttendance() {
-            const container = document.getElementById('attendanceList');
             try {
                 const res = await fetch(API_BASE + '/student/attendance', { headers: authHeaders() });
                 const data = await res.json();
-
-                if (!data.ok) { container.innerHTML = `<div class="empty-state">${data.error}</div>`; return; }
-                if (data.attendance.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز رکوردی ثبت نشده است.</div>';
-                    return;
+                if (data.ok) {
+                    let present = 0, absent = 0;
+                    data.attendance.forEach(a => { if (a.status === 'present') present++; else if (a.status === 'absent') absent++; });
+                    document.getElementById('presentCount').innerText = present;
+                    document.getElementById('absentCount').innerText = absent;
                 }
-
-                let present = 0, absent = 0;
-                data.attendance.forEach(a => {
-                    if (a.status === 'present') present++;
-                    else if (a.status === 'absent') absent++;
-                });
-
-                document.getElementById('presentCount').innerText = present;
-                document.getElementById('absentCount').innerText = absent;
-
-                let html = '<table><thead><tr><th>تاریخ</th><th>وضعیت</th></tr></thead><tbody>';
-                data.attendance.forEach(a => {
-                    const statusText = a.status === 'present' ? '✅ حاضر' : a.status === 'absent' ? '❌ غایب' : '🟡 مرخصی';
-                    html += `<tr><td>${escapeHtml(a.date)}</td><td>${statusText}</td></tr>`;
-                });
-                html += '</tbody></table>';
-                container.innerHTML = html;
-            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
+            } catch (err) { }
         }
 
-        async function loadAssignments() {
-            const container = document.getElementById('assignmentsList');
+        async function changeMyPassword() {
+            const oldP = document.getElementById('oldPass').value.trim();
+            const newP = document.getElementById('newPass').value.trim();
+            if (!oldP || !newP || newP.length < 6) { alert('رمز جدید باید حداقل ۶ کاراکتر باشد'); return; }
+
             try {
-                const res = await fetch(API_BASE + '/student/assignments', { headers: authHeaders() });
+                const res = await fetch(`${API_BASE}/user/change-password`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ oldPassword: oldP, newPassword: newP }) });
                 const data = await res.json();
-
-                if (!data.ok) { container.innerHTML = `<div class="empty-state">${data.error}</div>`; return; }
-                if (data.assignments.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز تکلیفی ثبت نشده است.</div>';
-                    return;
-                }
-
-                container.innerHTML = data.assignments.map(a => `
-                    <div style="background:#0d1117; padding:12px; border-radius:8px; margin-bottom:8px; border:1px solid #30363d;">
-                        <div style="color:#58a6ff; font-weight:bold; margin-bottom:5px;">📝 ${escapeHtml(a.title)}</div>
-                        <div style="color:#8b949e; font-size:12px; margin-bottom:5px;">📅 تاریخ تحویل: ${escapeHtml(a.due_date)}</div>
-                        ${a.description ? `<div style="font-size:13px; color:#c9d1d9;">${escapeHtml(a.description)}</div>` : ''}
-                        <div style="font-size:11px; color:#8b949e; margin-top:5px;">👨‍🏫 ${escapeHtml(a.teacher_name)}</div>
-                    </div>
-                `).join('');
-            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
+                if (data.ok) { alert('✅ رمز تغییر کرد. دوباره وارد شوید.'); logout(); } else { alert('❌ ' + data.error); }
+            } catch (err) { alert('❌ خطای شبکه'); }
         }
 
-        async function loadEvents() {
-            const container = document.getElementById('eventsList');
-            try {
-                const res = await fetch(API_BASE + '/student/events', { headers: authHeaders() });
-                const data = await res.json();
-
-                if (!data.ok) { container.innerHTML = `<div class="empty-state">${data.error}</div>`; return; }
-                if (data.events.length === 0) {
-                    container.innerHTML = '<div class="empty-state">هنوز رویدادی ثبت نشده است.</div>';
-                    return;
-                }
-
-                container.innerHTML = data.events.map(e => `
-                    <div style="background:#0d1117; padding:12px; border-radius:8px; margin-bottom:8px; border:1px solid #30363d;">
-                        <div style="color:#d29922; font-weight:bold; margin-bottom:5px;">📅 ${escapeHtml(e.title)}</div>
-                        <div style="color:#8b949e; font-size:12px; margin-bottom:5px;">${escapeHtml(e.date)}</div>
-                        ${e.description ? `<div style="font-size:13px; color:#c9d1d9;">${escapeHtml(e.description)}</div>` : ''}
-                    </div>
-                `).join('');
-            } catch (err) { container.innerHTML = `<div class="empty-state">خطای شبکه: ${err.message}</div>`; }
-        }
-
-        function logout() {
-            if (!confirm('آیا می‌خواهید خارج شوید؟')) return;
-            localStorage.clear();
-            window.location.href = 'index.html';
-        }
-
-        function escapeHtml(text) {
-            if (text === null || text === undefined) return '';
-            return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-        }
+        function logout() { localStorage.clear(); window.location.href = 'index.html'; }
     </script>
 </body>
 </html>
