@@ -15,7 +15,7 @@
         .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
         .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
         
-        input, textarea, select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
+        input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
         input:focus { border-color: #58a6ff; }
         
         button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
@@ -30,10 +30,10 @@
         .teacher-actions { display: flex; gap: 5px; flex-wrap: wrap; }
         .teacher-actions button { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; }
         .btn-details { background: #1f6feb; }
-        .btn-reset { background: #d29922; }
+        .btn-show-pass { background: #d29922; }
         .btn-delete { background: #da3633; }
+        .pass-text { color: #facc15; font-family: monospace; background: rgba(250,204,21,0.15); padding: 2px 8px; border-radius: 6px; display: inline-block; margin-top: 5px; }
 
-        /* مودال‌ها */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
         .modal-overlay.show { display: flex; }
         .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; }
@@ -43,11 +43,9 @@
         .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
         .info-item { background: #0d1117; padding: 10px; border-radius: 8px; border: 1px solid #30363d; font-size: 13px; }
         .info-item strong { color: #58a6ff; display: block; margin-bottom: 5px; }
-        
         table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
         th, td { padding: 8px; border-bottom: 1px solid #30363d; text-align: right; }
         th { color: #d29922; background: #0d1117; }
-        
         .class-accordion { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; margin-bottom: 10px; }
         .class-header { padding: 10px; cursor: pointer; display: flex; justify-content: space-between; font-weight: bold; color: #3fb950; }
         .class-body { padding: 10px; display: none; border-top: 1px solid #30363d; }
@@ -59,26 +57,22 @@
     <div class="container">
         <div class="top-bar">
             <h2>👔 پنل مدیریت مدیر</h2>
-            <div style="display:flex; gap:10px;">
-                <button onclick="openChangePassModal()" style="background:#1f6feb; color:white; border:none; border-radius:8px; padding:8px 15px; cursor:pointer; font-family:inherit;">🔐 تغییر رمز</button>
-                <button class="logout-btn" onclick="logout()">🚪 خروج</button>
-            </div>
+            <button class="logout-btn" onclick="logout()">🚪 خروج</button>
         </div>
 
         <div class="admin-box" style="background: linear-gradient(135deg, rgba(31, 111, 235, 0.15), rgba(0, 0, 0, 0.3)); border-color: #1f6feb;">
             <h3 id="welcomeMsg">👋 خوش آمدید</h3>
-            <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg">در حال بارگذاری...</p>
-            <div id="subStatusMsg" style="margin-top:10px; font-size:12px; color:#d29922;"></div>
+            <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg"></p>
         </div>
 
         <div class="admin-box">
             <h3>➕ ساخت معلم جدید</h3>
             <div class="form-row">
                 <div><label>نام کاربری معلم</label><input type="text" id="newTeacherUsername" placeholder="مثلاً: ostad_ahmadi"></div>
-                <div><label>نام مدرسه</label><input type="text" id="newTeacherSchool" placeholder="مثلاً: دبیرستان شهید کریمی"></div>
+                <div><label>رمز عبور معلم</label><input type="text" id="newTeacherPassword" placeholder="مثلاً: 12345"></div>
+                <div><label>نام مدرسه</label><input type="text" id="newTeacherSchool" placeholder="مثلاً: شهید کریمی"></div>
             </div>
-            <button class="primary" onclick="createTeacher()" style="margin-top: 12px;">👨‍🏫 ساخت معلم (با رمز تصادفی)</button>
-            <div id="createdTeacherInfo" style="margin-top:10px;"></div>
+            <button class="primary" onclick="createTeacher()" style="margin-top: 12px;">👨‍🏫 ساخت معلم</button>
         </div>
 
         <div class="admin-box">
@@ -93,34 +87,6 @@
             <h3 id="detailsTitle">جزئیات معلم</h3>
             <div id="detailsContent"></div>
             <button class="modal-close" onclick="document.getElementById('detailsModal').classList.remove('show')">بستن</button>
-        </div>
-    </div>
-
-    <!-- مودال نمایش رمز موقت -->
-    <div class="modal-overlay" id="passModal">
-        <div class="modal-box" style="text-align:center; border-color:#238636;">
-            <h3 style="color:#3fb950;">✅ رمز موقت تولید شد</h3>
-            <p style="color:#8b949e; margin-bottom:15px; font-size:13px;">این رمز فقط یک بار نمایش داده می‌شود. لطفاً آن را کپی کرده و به کاربر بدهید. کاربر در اولین ورود باید آن را تغییر دهد.</p>
-            <div id="tempPassDisplay" style="font-size:24px; font-family:monospace; background:#0d1117; padding:15px; border-radius:8px; color:#d29922; font-weight:bold; direction:ltr; margin-bottom:15px;"></div>
-            <button onclick="navigator.clipboard.writeText(document.getElementById('tempPassDisplay').innerText); alert('کپی شد!')" style="background:#1f6feb; color:white; padding:10px; border:none; border-radius:8px; cursor:pointer; margin-bottom:10px;">📋 کپی رمز</button>
-            <button class="modal-close" onclick="document.getElementById('passModal').classList.remove('show')">بستن</button>
-        </div>
-    </div>
-
-    <!-- مودال تغییر رمز خود مدیر -->
-    <div class="modal-overlay" id="changePassModal">
-        <div class="modal-box">
-            <h3>🔐 تغییر رمز عبور</h3>
-            <div class="input-group" style="margin-bottom:10px;">
-                <label style="font-size:12px; color:#8b949e;">رمز فعلی</label>
-                <input type="password" id="oldPass" placeholder="رمز فعلی">
-            </div>
-            <div class="input-group" style="margin-bottom:10px;">
-                <label style="font-size:12px; color:#8b949e;">رمز جدید (حداقل ۶ کاراکتر)</label>
-                <input type="password" id="newPass" placeholder="رمز جدید">
-            </div>
-            <button class="primary" onclick="changeMyPassword()">ثبت تغییر</button>
-            <button class="modal-close" onclick="document.getElementById('changePassModal').classList.remove('show')">انصراف</button>
         </div>
     </div>
 
@@ -155,10 +121,13 @@
                         <div class="teacher-info">
                             <div class="teacher-username">👨‍🏫 ${t.username}</div>
                             <div class="teacher-meta">🏫 ${t.school_name || '—'} • ${t.class_count} کلاس</div>
+                            <div id="pass-container-${t.id}">
+                                <button class="btn-show-pass" style="padding:4px 8px; font-size:11px; margin-top:5px;" onclick="showTeacherPassword(${t.id}, this)">👁️ مشاهده رمز</button>
+                                <span id="pass-${t.id}" class="pass-text" style="display:none;" data-pass="${t.password_plain || ''}">${t.password_plain || ''}</span>
+                            </div>
                         </div>
                         <div class="teacher-actions">
-                            <button class="btn-details" onclick="viewTeacherDetails(${t.id}, '${t.username}')">مشاهده جزئیات بیشتر</button>
-                            <button class="btn-reset" onclick="resetTeacherPass(${t.id})">🔄 بازنشانی رمز</button>
+                            <button class="btn-details" onclick="viewTeacherDetails(${t.id}, '${t.username}')">مشاهده جزئیات</button>
                             <button class="btn-delete" onclick="deleteTeacher(${t.id})">🗑️ حذف</button>
                         </div>
                     </div>
@@ -168,35 +137,46 @@
             }
         }
 
+        // قابلیت دیدن رمز با تاییدیه رمز مدیر
+        async function showTeacherPassword(id, btn) {
+            const adminPass = prompt('🔒 برای مشاهده رمز، رمز عبور خود (مدیر) را وارد کنید:');
+            if (!adminPass) return;
+            
+            try {
+                const res = await fetch(API_BASE + '/admin/verify-view-password', {
+                    method: 'POST', headers: authHeaders(), body: JSON.stringify({ adminPassword: adminPass })
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    document.getElementById('pass-' + id).style.display = 'inline-block';
+                    btn.style.display = 'none';
+                } else {
+                    alert('❌ رمز عبور مدیر اشتباه است!');
+                }
+            } catch (err) {
+                alert('❌ خطای شبکه');
+            }
+        }
+
         async function createTeacher() {
             const username = document.getElementById('newTeacherUsername').value.trim();
+            const password = document.getElementById('newTeacherPassword').value.trim();
             const schoolName = document.getElementById('newTeacherSchool').value.trim();
-            if (!username) { alert('نام کاربری الزامی است!'); return; }
+            
+            if (!username || !password) { alert('نام کاربری و رمز الزامی است!'); return; }
 
             try {
                 const res = await fetch(API_BASE + '/admin/teachers', {
                     method: 'POST', headers: authHeaders(),
-                    body: JSON.stringify({ username, schoolName })
+                    body: JSON.stringify({ username, password, schoolName })
                 });
                 const data = await res.json();
                 if (data.ok) {
                     document.getElementById('newTeacherUsername').value = '';
+                    document.getElementById('newTeacherPassword').value = '';
                     document.getElementById('newTeacherSchool').value = '';
-                    document.getElementById('tempPassDisplay').innerText = data.tempPassword;
-                    document.getElementById('passModal').classList.add('show');
+                    alert('✅ معلم با موفقیت ساخته شد!');
                     loadTeachers();
-                } else { alert('❌ ' + data.error); }
-            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
-        }
-
-        async function resetTeacherPass(id) {
-            if (!confirm('آیا مطمئن هستید؟ رمز قبلی معلم باطل می‌شود.')) return;
-            try {
-                const res = await fetch(`${API_BASE}/admin/reset-teacher-password/${id}`, { method: 'POST', headers: authHeaders() });
-                const data = await res.json();
-                if (data.ok) {
-                    document.getElementById('tempPassDisplay').innerText = data.tempPassword;
-                    document.getElementById('passModal').classList.add('show');
                 } else { alert('❌ ' + data.error); }
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
@@ -209,7 +189,6 @@
             } catch (err) { alert('❌ خطای شبکه'); }
         }
 
-        // ۱۳. مشاهده جزئیات معلم
         async function viewTeacherDetails(id, username) {
             document.getElementById('detailsTitle').innerText = `جزئیات معلم: ${username}`;
             document.getElementById('detailsContent').innerHTML = '<p style="color:#58a6ff;">در حال دریافت اطلاعات...</p>';
@@ -234,24 +213,19 @@
                     html += '<p style="color:#8b949e; text-align:center;">هنوز کلاسی ساخته نشده است.</p>';
                 } else {
                     data.classes.forEach(c => {
-                        const studentCount = c.students.length;
-                        const gradesCount = c.grades.length;
-                        
                         html += `
                             <div class="class-accordion">
                                 <div class="class-header" onclick="this.nextElementSibling.classList.toggle('show')">
                                     <span>📚 ${c.name} (${c.subject || 'بدون درس'})</span>
-                                    <span>👥 ${studentCount} دانش‌آموز</span>
+                                    <span>👥 ${c.students.length} دانش‌آموز</span>
                                 </div>
                                 <div class="class-body">
-                                    <h4 style="color:#d29922; font-size:12px; margin-bottom:5px;">نمرات ثبت‌شده (${gradesCount}):</h4>
-                                    ${gradesCount === 0 ? '<p style="font-size:11px; color:#8b949e;">هنوز نمره‌ای ثبت نشده است.</p>' : `
-                                        <table>
-                                            <tr><th>دانش‌آموز</th><th>نمره</th><th>تاریخ</th></tr>
-                                            ${c.grades.map(g => `<tr><td>${g.student_name}</td><td style="color:#3fb950;">${g.grade}</td><td>${g.date}</td></tr>`).join('')}
-                                        </table>
+                                    <h4 style="color:#d29922; font-size:12px; margin-bottom:5px;">نمرات (${c.grades.length}):</h4>
+                                    ${c.grades.length === 0 ? '<p style="font-size:11px; color:#8b949e;">نمره‌ای ثبت نشده.</p>' : `
+                                        <table><tr><th>دانش‌آموز</th><th>نمره</th><th>تاریخ</th></tr>
+                                        ${c.grades.map(g => `<tr><td>${g.student_name}</td><td style="color:#3fb950;">${g.grade}</td><td>${g.date}</td></tr>`).join('')}</table>
                                     `}
-                                    <h4 style="color:#d29922; font-size:12px; margin-top:10px; margin-bottom:5px;">لیست دانش‌آموزان:</h4>
+                                    <h4 style="color:#d29922; font-size:12px; margin-top:10px; margin-bottom:5px;">دانش‌آموزان:</h4>
                                     <p style="font-size:12px; color:#c9d1d9;">${c.students.map(s => s.name).join(' ، ') || 'خالی'}</p>
                                 </div>
                             </div>
@@ -262,25 +236,6 @@
             } catch (err) {
                 document.getElementById('detailsContent').innerHTML = `<p style="color:#f85149;">خطای شبکه: ${err.message}</p>`;
             }
-        }
-
-        // تغییر رمز مدیر
-        function openChangePassModal() { document.getElementById('changePassModal').classList.add('show'); }
-        
-        async function changeMyPassword() {
-            const oldP = document.getElementById('oldPass').value.trim();
-            const newP = document.getElementById('newPass').value.trim();
-            if (!oldP || !newP || newP.length < 6) { alert('رمز جدید باید حداقل ۶ کاراکتر باشد'); return; }
-
-            try {
-                const res = await fetch(`${API_BASE}/user/change-password`, {
-                    method: 'POST', headers: authHeaders(),
-                    body: JSON.stringify({ oldPassword: oldP, newPassword: newP })
-                });
-                const data = await res.json();
-                if (data.ok) { alert('✅ رمز با موفقیت تغییر کرد. لطفاً دوباره وارد شوید.'); logout(); } 
-                else { alert('❌ ' + data.error); }
-            } catch (err) { alert('❌ خطای شبکه'); }
         }
 
         function logout() {
