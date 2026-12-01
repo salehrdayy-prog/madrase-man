@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -12,10 +13,10 @@ body{background:#0d1117;color:#c9d1d9;padding:15px;min-height:100vh}
 .top-bar h2{color:#58a6ff;font-size:20px}
 .top-buttons{display:flex;gap:6px;flex-wrap:wrap}
 .top-buttons button{padding:8px 14px;border:0;border-radius:8px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:bold;color:white}
-.btn-assignments{background:#d29922}.btn-events{background:#8957e5}.btn-logout{background:#da3633}
+.btn-assignments{background:#d29922}.btn-events{background:#8957e5}.btn-logout{background:#da3633}.btn-reports{background:#238636}
 .admin-box{background:#161b22;padding:20px;border-radius:12px;margin-bottom:20px;border:1px solid #30363d}
 .admin-box h3{color:#58a6ff;margin-bottom:12px;font-size:16px}
-input,textarea{width:100%;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-size:14px;outline:none;font-family:inherit}
+input,textarea,select{width:100%;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-size:14px;outline:none;font-family:inherit}
 button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-radius:8px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;width:100%}
 .form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .form-row>div{flex:1;min-width:120px}.form-row label{display:block;color:#8b949e;font-size:12px;margin-bottom:5px}
@@ -27,17 +28,43 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
 .btn-view{background:#1f6feb}.btn-grades{background:#d29922}.btn-attendance{background:#8957e5}.btn-delete{background:#da3633}
 .student-row{background:#0d1117;padding:10px;border-radius:8px;border:1px solid #30363d;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .student-name{color:#3fb950;font-weight:bold;font-size:14px}
-.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1000;display:none;justify-content:center;align-items:center;padding:20px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:1000;display:none;justify-content:center;align-items:center;padding:15px}
 .modal-overlay.show{display:flex}
-.modal-box{background:#161b22;border:1px solid #30363d;border-radius:16px;padding:25px;width:100%;max-width:500px;max-height:85vh;overflow-y:auto}
+.modal-box{background:#161b22;border:1px solid #30363d;border-radius:16px;padding:22px;width:100%;max-width:600px;max-height:92vh;overflow-y:auto}
 .modal-box h3{color:#58a6ff;margin-bottom:15px}
 .modal-close{padding:10px 20px;background:#da3633;color:white;border:0;border-radius:8px;cursor:pointer;margin-top:15px;font-family:inherit;width:100%}
 .btn-student-del{background:#da3633;color:white;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:11px;font-family:inherit}
 .btn-student-reset{background:#d29922;color:white;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:11px;font-family:inherit}
 .btn-student-pass{background:#1f6feb;color:white;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:11px;font-family:inherit}
+.report-types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0}
+.report-types button{padding:15px 8px;border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#c9d1d9;font-weight:bold;cursor:pointer;font-family:inherit}
+.report-types button.active{background:#173b2a;border-color:#238636;color:#3fb950}
+.report-filter{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0}
+.report-filter label{display:block;color:#8b949e;font-size:12px;margin-bottom:6px}
+.report-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:15px 0}
+.summary-item{background:#0d1117;border:1px solid #30363d;border-radius:9px;padding:12px;text-align:center}
+.summary-item strong{display:block;color:#58a6ff;font-size:20px;margin-bottom:5px}
+.summary-item span{font-size:11px;color:#8b949e}
+.report-class{border:1px solid #30363d;border-radius:10px;padding:12px;margin:12px 0;background:#0d1117}
+.report-class h4{color:#3fb950;margin-bottom:10px}
+.report-student{border-top:1px solid #30363d;padding:12px 0}
+.report-student h5{color:#d29922;margin-bottom:8px;font-size:13px}
+.report-detail{font-size:12px;color:#c9d1d9;line-height:2}
+.report-detail span{display:inline-block;margin-left:10px}
+.report-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:8px}
+.report-table th,.report-table td{border:1px solid #30363d;padding:7px;text-align:center}
+.report-table th{color:#58a6ff;background:#161b22}
+.report-table td{color:#c9d1d9}
+.report-note{color:#8b949e;font-size:12px;padding:10px 0}
+@media(max-width:450px){
+ .report-filter{grid-template-columns:1fr}
+ .class-actions button{padding:8px}
+ .modal-box{padding:15px}
+}
 </style>
 </head>
 <body>
+
 <div class="container">
  <div class="top-bar">
   <h2>👨‍🏫 پنل معلم</h2>
@@ -47,9 +74,12 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
    <button class="btn-logout" onclick="logout()">🚪 خروج</button>
   </div>
  </div>
+
  <div class="admin-box" style="background:linear-gradient(135deg,rgba(31,111,235,.15),rgba(0,0,0,.3));border-color:#1f6feb">
-  <h3 id="welcomeMsg">👋 خوش آمدید</h3><p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
+  <h3 id="welcomeMsg">👋 خوش آمدید</h3>
+  <p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
  </div>
+
  <div class="admin-box">
   <h3>➕ ساخت کلاس جدید</h3>
   <div class="form-row">
@@ -58,14 +88,23 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
   </div>
   <button class="primary" onclick="createClass()" style="margin-top:12px">📚 ساخت کلاس</button>
  </div>
- <div class="admin-box"><h3>📋 لیست کلاس‌ها</h3><div id="classesList"><div style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div></div>
+
+ <div class="admin-box">
+  <h3>📋 لیست کلاس‌ها</h3>
+  <div id="classesList"><div style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div>
+ </div>
 </div>
 
+<!-- پنجره مدیریت کلاس -->
 <div class="modal-overlay" id="classModal">
- <div class="modal-box"><h3 id="classModalTitle">مدیریت کلاس</h3><div id="classModalContent"></div>
+ <div class="modal-box">
+  <h3 id="classModalTitle">مدیریت کلاس</h3>
+  <div id="classModalContent"></div>
   <button class="modal-close" onclick="document.getElementById('classModal').classList.remove('show')">بستن</button>
  </div>
 </div>
+
+<!-- پنجره رمز موقت -->
 <div class="modal-overlay" id="passModal">
  <div class="modal-box" style="text-align:center;border-color:#238636">
   <h3 style="color:#3fb950">✅ رمز موقت تولید شد</h3>
@@ -76,132 +115,591 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
  </div>
 </div>
 
+<!-- صفحه گزارش‌گیری -->
+<div class="modal-overlay" id="reportModal">
+ <div class="modal-box">
+  <h3>📊 گزارش‌گیری نمرات و حضور و غیاب</h3>
+  <p style="color:#8b949e;font-size:12px">نوع گزارش موردنظر را انتخاب کنید:</p>
+
+  <div class="report-types">
+   <button id="report-daily" onclick="selectReportPeriod('daily')">📅 گزارش روزانه</button>
+   <button id="report-weekly" onclick="selectReportPeriod('weekly')">📆 گزارش هفتگی</button>
+   <button id="report-monthly" onclick="selectReportPeriod('monthly')">🗓️ گزارش ماهانه</button>
+   <button id="report-yearly" onclick="selectReportPeriod('yearly')">📚 گزارش سالانه</button>
+  </div>
+
+  <div class="report-filter">
+   <div>
+    <label for="reportDate">تاریخ مرجع گزارش</label>
+    <input type="date" id="reportDate">
+   </div>
+   <div>
+    <label for="reportClass">انتخاب کلاس</label>
+    <select id="reportClass">
+     <option value="">تمام کلاس‌ها</option>
+    </select>
+   </div>
+  </div>
+
+  <button class="primary" onclick="loadReport()">🔎 نمایش گزارش</button>
+  <div id="reportResult" style="margin-top:15px">
+   <p class="report-note">ابتدا یکی از چهار نوع گزارش را انتخاب کنید.</p>
+  </div>
+  <button class="modal-close" onclick="closeReportModal()">بستن گزارش‌گیری</button>
+ </div>
+</div>
+
 <script>
 const API_BASE='https://madrase-man.onrender.com/api';
 const token=localStorage.getItem('authToken');
 const currentUserStr=localStorage.getItem('currentUser');
-if(!token||!currentUserStr){location.href='index.html';throw new Error('No auth');}
+
+if(!token||!currentUserStr){
+ location.href='index.html';
+ throw new Error('No auth');
+}
+
 let currentUser;
-try{currentUser=JSON.parse(currentUserStr);}catch{localStorage.clear();location.href='index.html';throw new Error('Invalid user');}
-if(currentUser.role!=='teacher'){location.href='index.html';throw new Error('Not teacher');}
+try{
+ currentUser=JSON.parse(currentUserStr);
+}catch{
+ localStorage.clear();
+ location.href='index.html';
+ throw new Error('Invalid user');
+}
+
+if(currentUser.role!=='teacher'){
+ location.href='index.html';
+ throw new Error('Not teacher');
+}
+
 let activeClassId=null;
 let latestTempPassword='';
-function authHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+token};}
-function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+let teacherClasses=[];
+let selectedReportPeriod='';
+
+function authHeaders(){
+ return {
+  'Content-Type':'application/json',
+  'Authorization':'Bearer '+token
+ };
+}
+
+function esc(value){
+ return String(value??'').replace(/[&<>"']/g,ch=>({
+  '&':'&amp;',
+  '<':'&lt;',
+  '>':'&gt;',
+  '"':'&quot;',
+  "'":'&#39;'
+ }[ch]));
+}
+
+function localToday(){
+ const now=new Date();
+ const year=now.getFullYear();
+ const month=String(now.getMonth()+1).padStart(2,'0');
+ const day=String(now.getDate()).padStart(2,'0');
+ return `${year}-${month}-${day}`;
+}
+
 window.onload=()=>{
  document.getElementById('welcomeMsg').innerText=`👋 خوش آمدید، ${currentUser.username}`;
  document.getElementById('schoolNameMsg').innerText=`🏫 مدرسه: ${currentUser.schoolName||'—'}`;
+ document.getElementById('reportDate').value=localToday();
  loadClasses();
 };
+
 async function loadClasses(){
  const box=document.getElementById('classesList');
+
  try{
-  const res=await fetch(API_BASE+'/teacher/classes',{headers:authHeaders()});const data=await res.json();
-  if(!data.ok){box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;return;}
-  if(!data.classes.length){box.innerHTML='<p style="color:#8b949e">هنوز کلاسی ساخته نشده است.</p>';return;}
-  box.innerHTML=data.classes.map(c=>`
-   <div class="class-card"><div class="class-header"><div>
-    <div class="class-name">📚 ${esc(c.name)}</div>
-    <div class="class-meta">${c.subject?esc(c.subject)+' • ':''} ${Number(c.student_count)||0} دانش‌آموز</div>
-   </div><div class="class-actions">
-    <button class="btn-view" onclick="openClassModal(${Number(c.id)},'${esc(c.name).replace(/'/g,"&#39;")}')">👥 مدیریت</button>
-    <button class="btn-grades" onclick="location.href='dashboard.html'">📝 نمرات</button>
-    <button class="btn-attendance" onclick="location.href='attendance.html'">📋 حضور</button>
-    <button class="btn-delete" onclick="deleteClass(${Number(c.id)})">🗑️</button>
-   </div></div></div>`).join('');
- }catch(e){box.innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;}
+  const res=await fetch(API_BASE+'/teacher/classes',{headers:authHeaders()});
+  const data=await res.json();
+
+  if(!data.ok){
+   box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;
+   return;
+  }
+
+  teacherClasses=data.classes||[];
+
+  if(!teacherClasses.length){
+   box.innerHTML='<p style="color:#8b949e">هنوز کلاسی ساخته نشده است.</p>';
+   updateReportClassOptions();
+   return;
+  }
+
+  box.innerHTML=teacherClasses.map(c=>`
+   <div class="class-card">
+    <div class="class-header">
+     <div>
+      <div class="class-name">📚 ${esc(c.name)}</div>
+      <div class="class-meta">${c.subject?esc(c.subject)+' • ':''} ${Number(c.student_count)||0} دانش‌آموز</div>
+     </div>
+     <div class="class-actions">
+      <button class="btn-view" onclick="openClassModal(${Number(c.id)},'${esc(c.name).replace(/'/g,"&#39;")}')">👥 مدیریت</button>
+      <button class="btn-grades" onclick="location.href='dashboard.html'">📝 نمرات</button>
+      <button class="btn-attendance" onclick="location.href='attendance.html'">📋 حضور</button>
+      <button class="btn-reports" onclick="openReportModal(${Number(c.id)})">📊 گزارش‌گیری</button>
+      <button class="btn-delete" onclick="deleteClass(${Number(c.id)})">🗑️</button>
+     </div>
+    </div>
+   </div>
+  `).join('');
+
+  updateReportClassOptions();
+
+ }catch(e){
+  box.innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;
+ }
 }
+
+function updateReportClassOptions(){
+ const select=document.getElementById('reportClass');
+ const previous=select.value;
+
+ select.innerHTML='<option value="">تمام کلاس‌ها</option>'+
+  teacherClasses.map(c=>
+   `<option value="${Number(c.id)}">${esc(c.name)}</option>`
+  ).join('');
+
+ if([...select.options].some(o=>o.value===previous)){
+  select.value=previous;
+ }
+}
+
 async function createClass(){
  const name=document.getElementById('newClassName').value.trim();
  const subject=document.getElementById('newClassSubject').value.trim();
- if(!name){alert('نام کلاس الزامی است!');return;}
+
+ if(!name){
+  alert('نام کلاس الزامی است!');
+  return;
+ }
+
  try{
-  const res=await fetch(API_BASE+'/teacher/classes',{method:'POST',headers:authHeaders(),body:JSON.stringify({name,subject})});
+  const res=await fetch(API_BASE+'/teacher/classes',{
+   method:'POST',
+   headers:authHeaders(),
+   body:JSON.stringify({name,subject})
+  });
+
   const data=await res.json();
-  if(data.ok){document.getElementById('newClassName').value='';document.getElementById('newClassSubject').value='';loadClasses();}
-  else alert('❌ '+data.error);
- }catch(e){alert('❌ خطای شبکه');}
+
+  if(data.ok){
+   document.getElementById('newClassName').value='';
+   document.getElementById('newClassSubject').value='';
+   loadClasses();
+  }else{
+   alert('❌ '+data.error);
+  }
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
 }
+
 async function deleteClass(id){
  if(!confirm('حذف کلاس و تمام اطلاعات وابسته به آن؟'))return;
+
  try{
-  const res=await fetch(`${API_BASE}/teacher/classes/${id}`,{method:'DELETE',headers:authHeaders()});
-  const data=await res.json();if(data.ok)loadClasses();else alert(data.error||'خطا');
- }catch(e){alert('❌ خطای شبکه');}
-}
-async function openClassModal(classId,className){
- activeClassId=classId;document.getElementById('classModalTitle').innerText=`📚 مدیریت کلاس: ${className}`;
- document.getElementById('classModal').classList.add('show');await loadStudentsInModal();
-}
-async function loadStudentsInModal(){
- const box=document.getElementById('classModalContent');box.innerHTML='<p style="color:#58a6ff">در حال بارگذاری...</p>';
- try{
-  const res=await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`,{headers:authHeaders()});const data=await res.json();
-  if(!data.ok){box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;return;}
-  let html=`<div style="margin-bottom:15px;border-bottom:1px solid #30363d;padding-bottom:15px">
-   <h4 style="color:#d29922;margin-bottom:10px">➕ افزودن دانش‌آموز</h4>
-   <textarea id="newStudentNames" placeholder="هر خط، یک نام" style="min-height:80px;margin-bottom:8px"></textarea>
-   <button class="primary" onclick="createStudents()">افزودن</button></div>
-   <h4 style="color:#58a6ff;margin-bottom:10px">👨‍🎓 لیست دانش‌آموزان (${data.students.length})</h4>`;
-  if(!data.students.length)html+='<p style="color:#8b949e">هنوز دانش‌آموزی اضافه نشده.</p>';
-  data.students.forEach(s=>{
-   html+=`<div class="student-row"><div><div class="student-name">👤 ${esc(s.name)}</div>
-    ${s.must_change_password?'<div style="font-size:10px;color:#d29922">⚠️ رمز اولیه هنوز تغییر نکرده است</div>':''}
-   </div><div style="display:flex;gap:5px;flex-wrap:wrap">
-    <button class="btn-student-pass" onclick="showStudentPassword(${Number(s.id)})">👁️ مشاهده رمز</button>
-    <button class="btn-student-reset" onclick="resetStudentPass(${Number(s.id)})">🔄 بازنشانی رمز</button>
-    <button class="btn-student-del" onclick="deleteStudent(${Number(s.id)})">حذف</button>
-   </div></div>`;
+  const res=await fetch(`${API_BASE}/teacher/classes/${id}`,{
+   method:'DELETE',
+   headers:authHeaders()
   });
-  box.innerHTML=html;
- }catch(e){box.innerHTML='<p style="color:#f85149">خطای شبکه</p>';}
-}
-async function showStudentPassword(id){
- const teacherPassword=prompt('برای مشاهده رمز دانش‌آموز، رمز عبور خودتان را وارد کنید:');if(!teacherPassword)return;
- try{
-  const res=await fetch(`${API_BASE}/teacher/students/${id}/password`,{method:'POST',headers:authHeaders(),body:JSON.stringify({teacherPassword})});
+
   const data=await res.json();
-  if(!data.ok){alert('❌ '+(data.error||'خطا'));return;}
-  alert('رمز دانش‌آموز: '+data.password);
- }catch(e){alert('❌ خطای شبکه');}
+  if(data.ok)loadClasses();
+  else alert(data.error||'خطا');
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
 }
+
+async function openClassModal(classId,className){
+ activeClassId=classId;
+ document.getElementById('classModalTitle').innerText=`📚 مدیریت کلاس: ${className}`;
+ document.getElementById('classModal').classList.add('show');
+ await loadStudentsInModal();
+}
+
+async function loadStudentsInModal(){
+ const box=document.getElementById('classModalContent');
+ box.innerHTML='<p style="color:#58a6ff">در حال بارگذاری...</p>';
+
+ try{
+  const res=await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`,{
+   headers:authHeaders()
+  });
+  const data=await res.json();
+
+  if(!data.ok){
+   box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;
+   return;
+  }
+
+  let html=`
+   <div style="margin-bottom:15px;border-bottom:1px solid #30363d;padding-bottom:15px">
+    <h4 style="color:#d29922;margin-bottom:10px">➕ افزودن دانش‌آموز</h4>
+    <textarea id="newStudentNames" placeholder="هر خط، یک نام" style="min-height:80px;margin-bottom:8px"></textarea>
+    <button class="primary" onclick="createStudents()">افزودن</button>
+   </div>
+   <h4 style="color:#58a6ff;margin-bottom:10px">👨‍🎓 لیست دانش‌آموزان (${data.students.length})</h4>
+  `;
+
+  if(!data.students.length){
+   html+='<p style="color:#8b949e">هنوز دانش‌آموزی اضافه نشده.</p>';
+  }
+
+  data.students.forEach(s=>{
+   html+=`
+    <div class="student-row">
+     <div>
+      <div class="student-name">👤 ${esc(s.name)}</div>
+      ${s.must_change_password?'<div style="font-size:10px;color:#d29922">⚠️ رمز اولیه هنوز تغییر نکرده است</div>':''}
+     </div>
+     <div style="display:flex;gap:5px;flex-wrap:wrap">
+      <button class="btn-student-pass" onclick="showStudentPassword(${Number(s.id)})">👁️ مشاهده رمز</button>
+      <button class="btn-student-reset" onclick="resetStudentPass(${Number(s.id)})">🔄 بازنشانی رمز</button>
+      <button class="btn-student-del" onclick="deleteStudent(${Number(s.id)})">حذف</button>
+     </div>
+    </div>
+   `;
+  });
+
+  box.innerHTML=html;
+
+ }catch(e){
+  box.innerHTML='<p style="color:#f85149">خطای شبکه</p>';
+ }
+}
+
+async function showStudentPassword(id){
+ const teacherPassword=prompt('برای مشاهده رمز دانش‌آموز، رمز عبور خودتان را وارد کنید:');
+ if(!teacherPassword)return;
+
+ try{
+  const res=await fetch(`${API_BASE}/teacher/students/${id}/password`,{
+   method:'POST',
+   headers:authHeaders(),
+   body:JSON.stringify({teacherPassword})
+  });
+
+  const data=await res.json();
+
+  if(!data.ok){
+   alert('❌ '+(data.error||'خطا'));
+   return;
+  }
+
+  alert('رمز دانش‌آموز: '+data.password);
+
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
+}
+
 async function createStudents(){
  const textarea=document.getElementById('newStudentNames');
- const names=textarea.value.split('\n').map(x=>x.trim()).filter(Boolean);if(!names.length)return;
+ const names=textarea.value.split('\n').map(x=>x.trim()).filter(Boolean);
+
+ if(!names.length)return;
+
  try{
-  const res=await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`,{method:'POST',headers:authHeaders(),body:JSON.stringify({names})});
+  const res=await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`,{
+   method:'POST',
+   headers:authHeaders(),
+   body:JSON.stringify({names})
+  });
+
   const data=await res.json();
+
   if(data.ok){
    latestTempPassword=data.created.map(s=>`${s.name}: ${s.tempPassword}`).join('\n');
    document.getElementById('tempPassDisplay').textContent=latestTempPassword;
    document.getElementById('passModal').classList.add('show');
-   textarea.value='';await loadStudentsInModal();loadClasses();
-  }else alert('❌ '+data.error);
- }catch(e){alert('❌ خطای شبکه');}
+   textarea.value='';
+   await loadStudentsInModal();
+   loadClasses();
+  }else{
+   alert('❌ '+data.error);
+  }
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
 }
+
 async function resetStudentPass(id){
  if(!confirm('آیا مطمئن هستید؟ رمز قبلی باطل می‌شود.'))return;
+
  try{
-  const res=await fetch(`${API_BASE}/teacher/reset-student-password/${id}`,{method:'POST',headers:authHeaders()});
+  const res=await fetch(`${API_BASE}/teacher/reset-student-password/${id}`,{
+   method:'POST',
+   headers:authHeaders()
+  });
+
   const data=await res.json();
+
   if(data.ok){
-   latestTempPassword=data.tempPassword;document.getElementById('tempPassDisplay').textContent=latestTempPassword;
-   document.getElementById('passModal').classList.add('show');await loadStudentsInModal();
-  }else alert('❌ '+data.error);
- }catch(e){alert('❌ خطای شبکه');}
+   latestTempPassword=data.tempPassword;
+   document.getElementById('tempPassDisplay').textContent=latestTempPassword;
+   document.getElementById('passModal').classList.add('show');
+   await loadStudentsInModal();
+  }else{
+   alert('❌ '+data.error);
+  }
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
 }
+
 async function deleteStudent(id){
  if(!confirm('حذف دانش‌آموز؟'))return;
+
  try{
-  const res=await fetch(`${API_BASE}/teacher/students/${id}`,{method:'DELETE',headers:authHeaders()});
-  const data=await res.json();if(data.ok){await loadStudentsInModal();loadClasses();}else alert(data.error||'خطا');
- }catch(e){alert('❌ خطای شبکه');}
+  const res=await fetch(`${API_BASE}/teacher/students/${id}`,{
+   method:'DELETE',
+   headers:authHeaders()
+  });
+
+  const data=await res.json();
+
+  if(data.ok){
+   await loadStudentsInModal();
+   loadClasses();
+  }else{
+   alert(data.error||'خطا');
+  }
+ }catch(e){
+  alert('❌ خطای شبکه');
+ }
 }
+
 async function copyTempPassword(){
- try{await navigator.clipboard.writeText(latestTempPassword);alert('کپی شد!');}
- catch{alert('امکان کپی خودکار نیست؛ رمز را انتخاب و کپی کنید.');}
+ try{
+  await navigator.clipboard.writeText(latestTempPassword);
+  alert('کپی شد!');
+ }catch{
+  alert('امکان کپی خودکار نیست؛ رمز را انتخاب و کپی کنید.');
+ }
 }
-function logout(){localStorage.clear();location.href='index.html';}
+
+// ================== گزارش‌گیری ==================
+
+function openReportModal(classId=null){
+ document.getElementById('reportModal').classList.add('show');
+ document.getElementById('reportDate').value=localToday();
+ document.getElementById('reportResult').innerHTML=
+  '<p class="report-note">یکی از چهار نوع گزارش را انتخاب کنید و سپس روی نمایش گزارش بزنید.</p>';
+
+ updateReportClassOptions();
+
+ if(classId){
+  document.getElementById('reportClass').value=String(classId);
+ }else{
+  document.getElementById('reportClass').value='';
+ }
+
+ selectedReportPeriod='';
+ document.querySelectorAll('.report-types button').forEach(button=>{
+  button.classList.remove('active');
+ });
+}
+
+function closeReportModal(){
+ document.getElementById('reportModal').classList.remove('show');
+}
+
+function selectReportPeriod(period){
+ selectedReportPeriod=period;
+
+ document.querySelectorAll('.report-types button').forEach(button=>{
+  button.classList.remove('active');
+ });
+
+ const selected=document.getElementById('report-'+period);
+ if(selected)selected.classList.add('active');
+
+ document.getElementById('reportResult').innerHTML=
+  '<p class="report-note">نوع گزارش انتخاب شد. برای دریافت اطلاعات روی «نمایش گزارش» بزنید.</p>';
+}
+
+function periodTitle(period){
+ return {
+  daily:'گزارش روزانه',
+  weekly:'گزارش هفتگی',
+  monthly:'گزارش ماهانه',
+  yearly:'گزارش سالانه'
+ }[period]||'گزارش';
+}
+
+async function loadReport(){
+ if(!selectedReportPeriod){
+  alert('ابتدا نوع گزارش را انتخاب کنید.');
+  return;
+ }
+
+ const date=document.getElementById('reportDate').value;
+ const classId=document.getElementById('reportClass').value;
+
+ if(!date){
+  alert('تاریخ گزارش را انتخاب کنید.');
+  return;
+ }
+
+ const resultBox=document.getElementById('reportResult');
+ resultBox.innerHTML='<p style="color:#58a6ff;text-align:center;padding:20px">⏳ در حال تهیه گزارش...</p>';
+
+ try{
+  const params=new URLSearchParams({
+   period:selectedReportPeriod,
+   date
+  });
+
+  if(classId)params.set('classId',classId);
+
+  const res=await fetch(`${API_BASE}/teacher/reports?${params.toString()}`,{
+   headers:authHeaders()
+  });
+
+  const data=await res.json();
+
+  if(!res.ok||!data.ok){
+   resultBox.innerHTML=`<p style="color:#f85149">${esc(data.error||'خطا در دریافت گزارش')}</p>`;
+   return;
+  }
+
+  renderReport(data);
+
+ }catch(e){
+  resultBox.innerHTML='<p style="color:#f85149">خطا در ارتباط با سرور</p>';
+ }
+}
+
+function renderReport(data){
+ const summary=data.summary||{};
+ let html=`
+  <div style="border-bottom:1px solid #30363d;padding-bottom:12px">
+   <h3 style="color:#3fb950;margin-bottom:8px">${periodTitle(data.period)}</h3>
+   <p style="color:#8b949e;font-size:12px">
+    بازه گزارش: ${esc(data.startDate)} تا ${esc(data.endDate)}
+   </p>
+  </div>
+
+  <div class="report-summary">
+   <div class="summary-item"><strong>${Number(summary.classesCount)||0}</strong><span>تعداد کلاس‌ها</span></div>
+   <div class="summary-item"><strong>${Number(summary.studentsCount)||0}</strong><span>تعداد دانش‌آموزان</span></div>
+   <div class="summary-item"><strong>${Number(summary.gradesCount)||0}</strong><span>تعداد نمرات ثبت‌شده</span></div>
+   <div class="summary-item"><strong>${Number(summary.presentCount)||0}</strong><span>مجموع حضور</span></div>
+   <div class="summary-item"><strong>${Number(summary.absentCount)||0}</strong><span>مجموع غیبت</span></div>
+   <div class="summary-item"><strong>${Number(summary.lateCount)||0}</strong><span>مجموع تأخیر</span></div>
+  </div>
+ `;
+
+ if(!data.classes||!data.classes.length){
+  html+='<p class="report-note">کلاسی برای نمایش گزارش پیدا نشد.</p>';
+  document.getElementById('reportResult').innerHTML=html;
+  return;
+ }
+
+ data.classes.forEach(cls=>{
+  html+=`
+   <div class="report-class">
+    <h4>📚 ${esc(cls.name)} ${cls.subject?' - '+esc(cls.subject):''}</h4>
+    <p class="report-note">
+     ${Number(cls.studentCount)||0} دانش‌آموز |
+     ${Number(cls.gradeCount)||0} نمره |
+     ${Number(cls.attendanceCount)||0} ثبت حضور و غیاب
+    </p>
+  `;
+
+  if(!cls.students||!cls.students.length){
+   html+='<p class="report-note">دانش‌آموزی در این کلاس ثبت نشده است.</p>';
+  }
+
+  (cls.students||[]).forEach(student=>{
+   const stats=student.attendanceStats||{};
+   const grades=student.grades||[];
+   const attendance=student.attendance||[];
+
+   html+=`
+    <div class="report-student">
+     <h5>👤 ${esc(student.name)}</h5>
+     <div class="report-detail">
+      <span>میانگین نمرات:
+       <b style="color:#58a6ff">${student.average===null?'بدون نمره':esc(student.average)}</b>
+      </span>
+      <span>تعداد نمرات: ${grades.length}</span>
+      <span style="color:#3fb950">حضور: ${Number(stats.present)||0}</span>
+      <span style="color:#f85149">غیبت: ${Number(stats.absent)||0}</span>
+      <span style="color:#d29922">تأخیر: ${Number(stats.late)||0}</span>
+     </div>
+   `;
+
+   if(grades.length){
+    html+=`
+     <p style="color:#58a6ff;font-size:12px;margin-top:8px">📝 نمرات ثبت‌شده</p>
+     <table class="report-table">
+      <thead><tr><th>تاریخ</th><th>نمره</th></tr></thead>
+      <tbody>
+       ${grades.map(g=>`
+        <tr><td>${esc(g.date||'—')}</td><td>${esc(g.grade)}</td></tr>
+       `).join('')}
+      </tbody>
+     </table>
+    `;
+   }else{
+    html+='<p class="report-note">در این بازه نمره‌ای ثبت نشده است.</p>';
+   }
+
+   if(attendance.length){
+    html+=`
+     <p style="color:#58a6ff;font-size:12px;margin-top:10px">📋 سوابق حضور و غیاب</p>
+     <table class="report-table">
+      <thead><tr><th>تاریخ</th><th>وضعیت</th></tr></thead>
+      <tbody>
+       ${attendance.map(a=>`
+        <tr>
+         <td>${esc(a.date)}</td>
+         <td>${esc(attendanceStatusLabel(a.status))}</td>
+        </tr>
+       `).join('')}
+      </tbody>
+     </table>
+    `;
+   }else{
+    html+='<p class="report-note">در این بازه حضور و غیابی ثبت نشده است.</p>';
+   }
+
+   html+='</div>';
+  });
+
+  html+='</div>';
+ });
+
+ html+=`
+  <button class="primary" onclick="window.print()" style="margin-top:12px">
+   🖨️ چاپ گزارش
+  </button>
+ `;
+
+ document.getElementById('reportResult').innerHTML=html;
+}
+
+function attendanceStatusLabel(status){
+ const value=String(status||'').toLowerCase();
+
+ if(value==='present'||value==='حاضر')return 'حاضر';
+ if(value==='absent'||value==='غایب')return 'غایب';
+ if(value==='late'||value==='تاخیر'||value==='تأخیر')return 'تأخیر';
+
+ return status||'نامشخص';
+}
+
+function logout(){
+ localStorage.clear();
+ location.href='index.html';
+}
 </script>
 </body>
 </html>
