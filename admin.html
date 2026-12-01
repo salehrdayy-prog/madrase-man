@@ -1,247 +1,202 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>پنل مدیریت مدیر</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: tahoma, sans-serif; }
-        body { background: #0d1117; color: #c9d1d9; padding: 15px; min-height: 100vh; }
-        .container { max-width: 800px; margin: auto; }
-        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
-        .top-bar h2 { color: #d29922; font-size: 20px; }
-        .logout-btn { padding: 8px 18px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
-        
-        .admin-box { background: #161b22; padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #30363d; }
-        .admin-box h3 { color: #58a6ff; margin-bottom: 12px; font-size: 16px; }
-        
-        input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #c9d1d9; font-size: 14px; outline: none; font-family: inherit; }
-        input:focus { border-color: #58a6ff; }
-        
-        button.primary { padding: 12px 20px; background: #238636; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: bold; width: 100%; }
-        .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-        .form-row > div { flex: 1; min-width: 120px; }
-        .form-row label { display: block; color: #8b949e; font-size: 12px; margin-bottom: 5px; }
-
-        .teacher-card { background: #0d1117; padding: 12px 15px; border-radius: 8px; border: 1px solid #30363d; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .teacher-info { flex: 1; }
-        .teacher-username { color: #3fb950; font-weight: bold; font-size: 14px; }
-        .teacher-meta { color: #8b949e; font-size: 12px; margin-top: 3px; }
-        .teacher-actions { display: flex; gap: 5px; flex-wrap: wrap; }
-        .teacher-actions button { padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: white; }
-        .btn-details { background: #1f6feb; }
-        .btn-show-pass { background: #d29922; }
-        .btn-delete { background: #da3633; }
-        .pass-text { color: #facc15; font-family: monospace; background: rgba(250,204,21,0.15); padding: 2px 8px; border-radius: 6px; display: inline-block; margin-top: 5px; }
-
-        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; display: none; justify-content: center; align-items: center; padding: 20px; }
-        .modal-overlay.show { display: flex; }
-        .modal-box { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 25px; width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto; }
-        .modal-box h3 { color: #58a6ff; margin-bottom: 15px; }
-        .modal-close { padding: 10px 20px; background: #da3633; color: white; border: none; border-radius: 8px; cursor: pointer; margin-top: 15px; width: 100%; font-family: inherit; }
-        
-        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
-        .info-item { background: #0d1117; padding: 10px; border-radius: 8px; border: 1px solid #30363d; font-size: 13px; }
-        .info-item strong { color: #58a6ff; display: block; margin-bottom: 5px; }
-        table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
-        th, td { padding: 8px; border-bottom: 1px solid #30363d; text-align: right; }
-        th { color: #d29922; background: #0d1117; }
-        .class-accordion { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; margin-bottom: 10px; }
-        .class-header { padding: 10px; cursor: pointer; display: flex; justify-content: space-between; font-weight: bold; color: #3fb950; }
-        .class-body { padding: 10px; display: none; border-top: 1px solid #30363d; }
-        .class-body.show { display: block; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>پنل مدیریت مدیر</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:tahoma,sans-serif}
+body{background:#0d1117;color:#c9d1d9;padding:15px;min-height:100vh}
+.container{max-width:800px;margin:auto}
+.top-bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px}
+.top-bar h2{color:#d29922;font-size:20px}
+.logout-btn{padding:8px 18px;background:#da3633;color:white;border:0;border-radius:8px;cursor:pointer;font-family:inherit}
+.admin-box{background:#161b22;padding:20px;border-radius:12px;margin-bottom:20px;border:1px solid #30363d}
+.admin-box h3{color:#58a6ff;margin-bottom:12px;font-size:16px}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-size:14px;outline:none;font-family:inherit}
+input:focus{border-color:#58a6ff}
+button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-radius:8px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;width:100%}
+.form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.form-row>div{flex:1;min-width:120px}
+.form-row label{display:block;color:#8b949e;font-size:12px;margin-bottom:5px}
+.teacher-card{background:#0d1117;padding:12px 15px;border-radius:8px;border:1px solid #30363d;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.teacher-info{flex:1}.teacher-username{color:#3fb950;font-weight:bold;font-size:14px}
+.teacher-meta{color:#8b949e;font-size:12px;margin-top:3px}
+.teacher-actions{display:flex;gap:5px;flex-wrap:wrap}
+.teacher-actions button{padding:6px 12px;border-radius:6px;border:0;cursor:pointer;font-family:inherit;font-size:12px;color:white}
+.btn-details{background:#1f6feb}.btn-show-pass{background:#d29922}.btn-delete{background:#da3633}
+.pass-text{color:#facc15;font-family:monospace;background:rgba(250,204,21,.15);padding:4px 8px;border-radius:6px;display:inline-block;margin-top:5px;direction:ltr}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1000;display:none;justify-content:center;align-items:center;padding:20px}
+.modal-overlay.show{display:flex}
+.modal-box{background:#161b22;border:1px solid #30363d;border-radius:16px;padding:25px;width:100%;max-width:650px;max-height:90vh;overflow-y:auto}
+.modal-box h3{color:#58a6ff;margin-bottom:15px}
+.modal-close{padding:10px 20px;background:#da3633;color:white;border:0;border-radius:8px;cursor:pointer;margin-top:15px;width:100%;font-family:inherit}
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:15px}
+.info-item{background:#0d1117;padding:10px;border-radius:8px;border:1px solid #30363d;font-size:13px}
+.info-item strong{color:#58a6ff;display:block;margin-bottom:5px}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}
+th,td{padding:8px;border-bottom:1px solid #30363d;text-align:right}
+th{color:#d29922;background:#0d1117}
+.class-accordion{background:#0d1117;border:1px solid #30363d;border-radius:8px;margin-bottom:10px}
+.class-header{padding:10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:bold;color:#3fb950}
+.class-body{padding:10px;display:none;border-top:1px solid #30363d}.class-body.show{display:block}
+.student-pass-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid #30363d}
+.small-btn{background:#d29922;color:#111;border:0;border-radius:6px;padding:5px 9px;cursor:pointer;font-family:inherit;font-size:11px}
+@media(max-width:480px){.info-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
-
-    <div class="container">
-        <div class="top-bar">
-            <h2>👔 پنل مدیریت مدیر</h2>
-            <button class="logout-btn" onclick="logout()">🚪 خروج</button>
-        </div>
-
-        <div class="admin-box" style="background: linear-gradient(135deg, rgba(31, 111, 235, 0.15), rgba(0, 0, 0, 0.3)); border-color: #1f6feb;">
-            <h3 id="welcomeMsg">👋 خوش آمدید</h3>
-            <p style="color: #8b949e; font-size: 13px;" id="schoolNameMsg"></p>
-        </div>
-
-        <div class="admin-box">
-            <h3>➕ ساخت معلم جدید</h3>
-            <div class="form-row">
-                <div><label>نام کاربری معلم</label><input type="text" id="newTeacherUsername" placeholder="مثلاً: ostad_ahmadi"></div>
-                <div><label>رمز عبور معلم</label><input type="text" id="newTeacherPassword" placeholder="مثلاً: 12345"></div>
-                <div><label>نام مدرسه</label><input type="text" id="newTeacherSchool" placeholder="مثلاً: شهید کریمی"></div>
-            </div>
-            <button class="primary" onclick="createTeacher()" style="margin-top: 12px;">👨‍🏫 ساخت معلم</button>
-        </div>
-
-        <div class="admin-box">
-            <h3>📋 لیست معلم‌ها</h3>
-            <div id="teachersList"><div style="text-align:center; padding:15px; color:#58a6ff;">در حال بارگذاری...</div></div>
-        </div>
+<div class="container">
+  <div class="top-bar"><h2>👔 پنل مدیریت مدیر</h2><button class="logout-btn" onclick="logout()">🚪 خروج</button></div>
+  <div class="admin-box" style="background:linear-gradient(135deg,rgba(31,111,235,.15),rgba(0,0,0,.3));border-color:#1f6feb">
+    <h3 id="welcomeMsg">👋 خوش آمدید</h3><p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
+  </div>
+  <div class="admin-box">
+    <h3>➕ ساخت معلم جدید</h3>
+    <div class="form-row">
+      <div><label>نام کاربری معلم</label><input id="newTeacherUsername" type="text" placeholder="مثلاً: ostad_ahmadi"></div>
+      <div><label>رمز عبور معلم</label><input id="newTeacherPassword" type="text" placeholder="رمز عبور"></div>
+      <div><label>نام مدرسه</label><input id="newTeacherSchool" type="text" placeholder="نام مدرسه"></div>
     </div>
+    <button class="primary" onclick="createTeacher()" style="margin-top:12px">👨‍🏫 ساخت معلم</button>
+  </div>
+  <div class="admin-box"><h3>📋 لیست معلم‌ها</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div>
+</div>
 
-    <!-- مودال جزئیات معلم -->
-    <div class="modal-overlay" id="detailsModal">
-        <div class="modal-box">
-            <h3 id="detailsTitle">جزئیات معلم</h3>
-            <div id="detailsContent"></div>
-            <button class="modal-close" onclick="document.getElementById('detailsModal').classList.remove('show')">بستن</button>
-        </div>
+<div class="modal-overlay" id="detailsModal">
+  <div class="modal-box">
+    <h3 id="detailsTitle">جزئیات معلم</h3><div id="detailsContent"></div>
+    <button class="modal-close" onclick="document.getElementById('detailsModal').classList.remove('show')">بستن</button>
+  </div>
+</div>
+
+<script>
+const API_BASE='https://madrase-man.onrender.com/api';
+const token=localStorage.getItem('authToken');
+const currentUserStr=localStorage.getItem('currentUser');
+if(!token||!currentUserStr){location.href='index.html';throw new Error('No auth');}
+let currentUser;
+try{currentUser=JSON.parse(currentUserStr);}catch{localStorage.clear();location.href='index.html';throw new Error('Invalid user');}
+if(currentUser.role!=='admin'){location.href='index.html';throw new Error('Not admin');}
+function authHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+token};}
+function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+window.onload=()=>{
+ document.getElementById('welcomeMsg').innerText=`👋 خوش آمدید، ${currentUser.username}`;
+ document.getElementById('schoolNameMsg').innerText=`🏫 مدرسه: ${currentUser.schoolName||'—'}`;
+ loadTeachers();
+};
+async function loadTeachers(){
+ const box=document.getElementById('teachersList');box.textContent='در حال بارگذاری...';
+ try{
+  const res=await fetch(API_BASE+'/admin/teachers',{headers:authHeaders()});const data=await res.json();
+  if(!data.ok){box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;return;}
+  if(!data.teachers.length){box.innerHTML='<p style="color:#8b949e">هنوز معلمی ساخته نشده است.</p>';return;}
+  box.innerHTML=data.teachers.map(t=>`
+   <div class="teacher-card">
+    <div class="teacher-info">
+     <div class="teacher-username">👨‍🏫 ${esc(t.username)}</div>
+     <div class="teacher-meta">🏫 ${esc(t.school_name||'—')} • ${Number(t.class_count)||0} کلاس</div>
+     <div id="teacher-pass-${Number(t.id)}"></div>
+     <button class="btn-show-pass" style="padding:4px 8px;font-size:11px;margin-top:5px" onclick="showTeacherPassword(${Number(t.id)},this)">👁️ مشاهده رمز</button>
     </div>
-
-    <script>
-        const API_BASE = 'https://madrase-man.onrender.com/api';
-        const token = localStorage.getItem('authToken');
-        const currentUserStr = localStorage.getItem('currentUser');
-
-        if (!token || !currentUserStr) { window.location.href = 'index.html'; throw new Error('No auth'); }
-        let currentUser = JSON.parse(currentUserStr);
-        if (currentUser.role !== 'admin') { window.location.href = 'index.html'; throw new Error('Not admin'); }
-
-        function authHeaders() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }; }
-
-        window.onload = function() {
-            document.getElementById('welcomeMsg').innerText = `👋 خوش آمدید، ${currentUser.username}`;
-            document.getElementById('schoolNameMsg').innerText = `🏫 مدرسه: ${currentUser.schoolName || '—'}`;
-            loadTeachers();
-        };
-
-        async function loadTeachers() {
-            const container = document.getElementById('teachersList');
-            try {
-                const res = await fetch(API_BASE + '/admin/teachers', { headers: authHeaders() });
-                const data = await res.json();
-                if (!data.ok) { container.innerHTML = `<p style="color:#f85149;">${data.error}</p>`; return; }
-                
-                if (data.teachers.length === 0) { container.innerHTML = '<p style="color:#8b949e;">هنوز معلمی ساخته نشده است.</p>'; return; }
-
-                container.innerHTML = data.teachers.map(t => `
-                    <div class="teacher-card">
-                        <div class="teacher-info">
-                            <div class="teacher-username">👨‍🏫 ${t.username}</div>
-                            <div class="teacher-meta">🏫 ${t.school_name || '—'} • ${t.class_count} کلاس</div>
-                            <div id="pass-container-${t.id}">
-                                <button class="btn-show-pass" style="padding:4px 8px; font-size:11px; margin-top:5px;" onclick="showTeacherPassword(${t.id}, this)">👁️ مشاهده رمز</button>
-                                <span id="pass-${t.id}" class="pass-text" style="display:none;" data-pass="${t.password_plain || ''}">${t.password_plain || ''}</span>
-                            </div>
-                        </div>
-                        <div class="teacher-actions">
-                            <button class="btn-details" onclick="viewTeacherDetails(${t.id}, '${t.username}')">مشاهده جزئیات</button>
-                            <button class="btn-delete" onclick="deleteTeacher(${t.id})">🗑️ حذف</button>
-                        </div>
-                    </div>
-                `).join('');
-            } catch (err) {
-                container.innerHTML = `<p style="color:#f85149;">خطای شبکه: ${err.message}</p>`;
-            }
-        }
-
-        // قابلیت دیدن رمز با تاییدیه رمز مدیر
-        async function showTeacherPassword(id, btn) {
-            const adminPass = prompt('🔒 برای مشاهده رمز، رمز عبور خود (مدیر) را وارد کنید:');
-            if (!adminPass) return;
-            
-            try {
-                const res = await fetch(API_BASE + '/admin/verify-view-password', {
-                    method: 'POST', headers: authHeaders(), body: JSON.stringify({ adminPassword: adminPass })
-                });
-                const data = await res.json();
-                if (data.ok) {
-                    document.getElementById('pass-' + id).style.display = 'inline-block';
-                    btn.style.display = 'none';
-                } else {
-                    alert('❌ رمز عبور مدیر اشتباه است!');
-                }
-            } catch (err) {
-                alert('❌ خطای شبکه');
-            }
-        }
-
-        async function createTeacher() {
-            const username = document.getElementById('newTeacherUsername').value.trim();
-            const password = document.getElementById('newTeacherPassword').value.trim();
-            const schoolName = document.getElementById('newTeacherSchool').value.trim();
-            
-            if (!username || !password) { alert('نام کاربری و رمز الزامی است!'); return; }
-
-            try {
-                const res = await fetch(API_BASE + '/admin/teachers', {
-                    method: 'POST', headers: authHeaders(),
-                    body: JSON.stringify({ username, password, schoolName })
-                });
-                const data = await res.json();
-                if (data.ok) {
-                    document.getElementById('newTeacherUsername').value = '';
-                    document.getElementById('newTeacherPassword').value = '';
-                    document.getElementById('newTeacherSchool').value = '';
-                    alert('✅ معلم با موفقیت ساخته شد!');
-                    loadTeachers();
-                } else { alert('❌ ' + data.error); }
-            } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
-        }
-
-        async function deleteTeacher(id) {
-            if (!confirm('حذف این معلم و تمام کلاس‌هایش؟')) return;
-            try {
-                const res = await fetch(`${API_BASE}/admin/teachers/${id}`, { method: 'DELETE', headers: authHeaders() });
-                if ((await res.json()).ok) { loadTeachers(); } else { alert('خطا در حذف'); }
-            } catch (err) { alert('❌ خطای شبکه'); }
-        }
-
-        async function viewTeacherDetails(id, username) {
-            document.getElementById('detailsTitle').innerText = `جزئیات معلم: ${username}`;
-            document.getElementById('detailsContent').innerHTML = '<p style="color:#58a6ff;">در حال دریافت اطلاعات...</p>';
-            document.getElementById('detailsModal').classList.add('show');
-
-            try {
-                const res = await fetch(`${API_BASE}/admin/teacher-details/${id}`, { headers: authHeaders() });
-                const data = await res.json();
-                
-                if (!data.ok) { document.getElementById('detailsContent').innerHTML = `<p style="color:#f85149;">${data.error}</p>`; return; }
-
-                let html = `
-                    <div class="info-grid">
-                        <div class="info-item"><strong>نام معلم</strong>${data.teacher.username}</div>
-                        <div class="info-item"><strong>مدرسه</strong>${data.teacher.school_name || '—'}</div>
-                        <div class="info-item"><strong>تعداد کلاس</strong>${data.stats.classesCount}</div>
-                        <div class="info-item"><strong>کل دانش‌آموزان</strong>${data.stats.studentsCount}</div>
-                    </div>
-                `;
-
-                if (data.classes.length === 0) {
-                    html += '<p style="color:#8b949e; text-align:center;">هنوز کلاسی ساخته نشده است.</p>';
-                } else {
-                    data.classes.forEach(c => {
-                        html += `
-                            <div class="class-accordion">
-                                <div class="class-header" onclick="this.nextElementSibling.classList.toggle('show')">
-                                    <span>📚 ${c.name} (${c.subject || 'بدون درس'})</span>
-                                    <span>👥 ${c.students.length} دانش‌آموز</span>
-                                </div>
-                                <div class="class-body">
-                                    <h4 style="color:#d29922; font-size:12px; margin-bottom:5px;">نمرات (${c.grades.length}):</h4>
-                                    ${c.grades.length === 0 ? '<p style="font-size:11px; color:#8b949e;">نمره‌ای ثبت نشده.</p>' : `
-                                        <table><tr><th>دانش‌آموز</th><th>نمره</th><th>تاریخ</th></tr>
-                                        ${c.grades.map(g => `<tr><td>${g.student_name}</td><td style="color:#3fb950;">${g.grade}</td><td>${g.date}</td></tr>`).join('')}</table>
-                                    `}
-                                    <h4 style="color:#d29922; font-size:12px; margin-top:10px; margin-bottom:5px;">دانش‌آموزان:</h4>
-                                    <p style="font-size:12px; color:#c9d1d9;">${c.students.map(s => s.name).join(' ، ') || 'خالی'}</p>
-                                </div>
-                            </div>
-                        `;
-                    });
-                }
-                document.getElementById('detailsContent').innerHTML = html;
-            } catch (err) {
-                document.getElementById('detailsContent').innerHTML = `<p style="color:#f85149;">خطای شبکه: ${err.message}</p>`;
-            }
-        }
-
-        function logout() {
-            localStorage.clear();
-            window.location.href = 'index.html';
-        }
-    </script>
+    <div class="teacher-actions">
+     <button class="btn-details" onclick="viewTeacherDetails(${Number(t.id)})">مشاهده جزئیات</button>
+     <button class="btn-delete" onclick="resetTeacherPassword(${Number(t.id)})">🔄 بازنشانی رمز</button>
+     <button class="btn-delete" onclick="deleteTeacher(${Number(t.id)})">🗑️ حذف</button>
+    </div>
+   </div>`).join('');
+ }catch(e){box.innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;}
+}
+async function showTeacherPassword(id,btn){
+ const adminPassword=prompt('برای مشاهده رمز، رمز عبور خودِ مدیر را وارد کنید:');if(!adminPassword)return;
+ try{
+  const res=await fetch(`${API_BASE}/admin/teachers/${id}/password`,{method:'POST',headers:authHeaders(),body:JSON.stringify({adminPassword})});
+  const data=await res.json();
+  if(!data.ok){alert('❌ '+(data.error||'امکان نمایش رمز وجود ندارد'));return;}
+  const target=document.getElementById('teacher-pass-'+id);
+  target.innerHTML=`<span class="pass-text">${esc(data.password)}</span>`;
+  btn.style.display='none';
+ }catch(e){alert('خطای شبکه');}
+}
+async function resetTeacherPassword(id){
+ const adminPassword=prompt('برای بازنشانی رمز، رمز فعلی مدیر را وارد کنید:');if(!adminPassword)return;
+ if(!confirm('رمز فعلی معلم باطل و رمز جدید تولید شود؟'))return;
+ try{
+  const res=await fetch(`${API_BASE}/admin/teachers/${id}/reset-password`,{method:'POST',headers:authHeaders(),body:JSON.stringify({adminPassword})});
+  const data=await res.json();
+  if(!data.ok){alert('❌ '+(data.error||'خطا'));return;}
+  alert('رمز جدید معلم:\n'+data.password+'\nاین رمز را در اختیار معلم قرار دهید.');
+  loadTeachers();
+ }catch(e){alert('خطای شبکه');}
+}
+async function createTeacher(){
+ const username=document.getElementById('newTeacherUsername').value.trim();
+ const password=document.getElementById('newTeacherPassword').value.trim();
+ const schoolName=document.getElementById('newTeacherSchool').value.trim();
+ if(!username||!password){alert('نام کاربری و رمز الزامی است!');return;}
+ try{
+  const res=await fetch(API_BASE+'/admin/teachers',{method:'POST',headers:authHeaders(),body:JSON.stringify({username,password,schoolName})});
+  const data=await res.json();
+  if(data.ok){
+   document.getElementById('newTeacherUsername').value='';
+   document.getElementById('newTeacherPassword').value='';
+   document.getElementById('newTeacherSchool').value='';
+   alert('✅ معلم با موفقیت ساخته شد!');loadTeachers();
+  }else alert('❌ '+data.error);
+ }catch(e){alert('خطای شبکه: '+e.message);}
+}
+async function deleteTeacher(id){
+ if(!confirm('حذف این معلم و تمام کلاس‌ها و اطلاعات وابسته به او؟ این کار قابل بازگشت نیست.'))return;
+ try{
+  const res=await fetch(`${API_BASE}/admin/teachers/${id}`,{method:'DELETE',headers:authHeaders()});
+  const data=await res.json();if(data.ok)loadTeachers();else alert('خطا در حذف');
+ }catch(e){alert('خطای شبکه');}
+}
+async function showAdminStudentPassword(id){
+ const adminPassword=prompt('برای مشاهده رمز دانش‌آموز، رمز عبور مدیر را وارد کنید:');if(!adminPassword)return;
+ try{
+  const res=await fetch(`${API_BASE}/admin/students/${id}/password`,{method:'POST',headers:authHeaders(),body:JSON.stringify({adminPassword})});
+  const data=await res.json();
+  if(!data.ok){alert('❌ '+(data.error||'خطا'));return;}
+  alert('رمز دانش‌آموز: '+data.password);
+ }catch(e){alert('خطای شبکه');}
+}
+async function viewTeacherDetails(id){
+ document.getElementById('detailsTitle').innerText='جزئیات معلم';
+ document.getElementById('detailsContent').innerHTML='<p style="color:#58a6ff">در حال دریافت اطلاعات...</p>';
+ document.getElementById('detailsModal').classList.add('show');
+ try{
+  const res=await fetch(`${API_BASE}/admin/teacher-details/${id}`,{headers:authHeaders()});const data=await res.json();
+  if(!data.ok){document.getElementById('detailsContent').innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;return;}
+  document.getElementById('detailsTitle').innerText=`جزئیات معلم: ${data.teacher.username}`;
+  let html=`<div class="info-grid">
+   <div class="info-item"><strong>نام معلم</strong>${esc(data.teacher.username)}</div>
+   <div class="info-item"><strong>مدرسه</strong>${esc(data.teacher.school_name||'—')}</div>
+   <div class="info-item"><strong>تعداد کلاس</strong>${data.stats.classesCount}</div>
+   <div class="info-item"><strong>کل دانش‌آموزان</strong>${data.stats.studentsCount}</div></div>`;
+  if(!data.classes.length)html+='<p style="color:#8b949e;text-align:center">هنوز کلاسی ساخته نشده است.</p>';
+  data.classes.forEach(c=>{
+   html+=`<div class="class-accordion">
+    <div class="class-header" onclick="this.nextElementSibling.classList.toggle('show')">
+     <span>📚 ${esc(c.name)} (${esc(c.subject||'بدون درس')})</span><span>👥 ${c.students.length} دانش‌آموز</span>
+    </div><div class="class-body">
+     <h4 style="color:#d29922;font-size:12px;margin-bottom:5px">نمرات (${c.grades.length}):</h4>`;
+   if(!c.grades.length)html+='<p style="font-size:11px;color:#8b949e">نمره‌ای ثبت نشده.</p>';
+   else html+=`<table><tr><th>دانش‌آموز</th><th>نمره</th><th>تاریخ</th></tr>${c.grades.map(g=>`<tr><td>${esc(g.student_name)}</td><td style="color:#3fb950">${esc(g.grade)}</td><td>${esc(g.date)}</td></tr>`).join('')}</table>`;
+   html+='<h4 style="color:#d29922;font-size:12px;margin:12px 0 5px">دانش‌آموزان و رمزها:</h4>';
+   if(!c.students.length)html+='<p style="font-size:12px;color:#8b949e">کلاسی خالی است.</p>';
+   c.students.forEach(s=>{
+    html+=`<div class="student-pass-row"><span>👤 ${esc(s.name)}</span><button class="small-btn" onclick="showAdminStudentPassword(${Number(s.id)})">👁️ مشاهده رمز</button></div>`;
+   });
+   html+=`<h4 style="color:#d29922;font-size:12px;margin:12px 0 5px">حضور و غیاب (${c.attendance.length} مورد):</h4>`;
+   if(!c.attendance.length)html+='<p style="font-size:11px;color:#8b949e">موردی ثبت نشده.</p>';
+   else html+=`<table><tr><th>دانش‌آموز</th><th>تاریخ</th><th>وضعیت</th></tr>${c.attendance.map(a=>`<tr><td>${esc(a.student_name||'—')}</td><td>${esc(a.date)}</td><td>${esc(a.status)}</td></tr>`).join('')}</table>`;
+   html+='</div></div>';
+  });
+  document.getElementById('detailsContent').innerHTML=html;
+ }catch(e){document.getElementById('detailsContent').innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;}
+}
+function logout(){localStorage.clear();location.href='index.html';}
+</script>
 </body>
 </html>
