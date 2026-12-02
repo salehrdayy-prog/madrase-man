@@ -178,6 +178,11 @@ export function createBaleRouter({ ownerSecret }) {
   });
 
   router.post("/api/bale/webhook/:secret", async (req, res) => {
+    console.log("📩 BALE WEBHOOK RECEIVED", {
+  updateId: req.body?.update_id,
+  hasMessage: !!req.body?.message,
+  chatId: req.body?.message?.chat?.id
+});
     let config;
 
     try {
