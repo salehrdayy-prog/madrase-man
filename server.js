@@ -6,6 +6,7 @@ import "dotenv/config";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import { createBaleRouter } from "./bale-integration.js";
 
 const { Pool } = pg;
 const app = express();
@@ -20,7 +21,7 @@ const PASSWORD_KEY = crypto.createHash("sha256")
   .update(process.env.PASSWORD_ENCRYPTION_KEY || JWT_SECRET || "change-this-secret")
   .digest();
 
-if (!SUPABASE_DB_URL || !JWT_SECRET) {
+if (!SUPABASE_DB_URL || !JWT_SECRET || !OWNER_SECRET) {
   console.error("❌ متغیرهای محیطی تنظیم نشده‌اند");
   process.exit(1);
 }
@@ -162,6 +163,7 @@ function safeCompare(a, b) {
 
 app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "10mb" }));
+app.use(createBaleRouter({ ownerSecret: OWNER_SECRET }));
 
 async function checkAdminSubscription(req, res, next) {
   try {
