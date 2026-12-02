@@ -232,6 +232,8 @@ export function createBaleRouter({ ownerSecret }) {
 
       const chatId = message.chat.id;
       const senderId = String(message.from?.id || "");
+      console.log("BALE MESSAGE FIELDS:", Object.keys(message || {}));
+      console.log("BALE CHAT TYPE:", message?.chat?.type);
       const incomingText = String(message.text || "").trim();
 
       console.log("📝 Bale message received:", {
