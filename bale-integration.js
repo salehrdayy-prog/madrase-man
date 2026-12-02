@@ -2,13 +2,65 @@
 import express from "express";
 import crypto from "crypto";
 
-const router = express.Router();
-
 function safeCompare(a, b) {
   const aBuf = Buffer.from(String(a || ""));
   const bBuf = Buffer.from(String(b || ""));
   if (aBuf.length !== bBuf.length) return false;
   return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+function getConfig() {
+  const token = process.env.BALE_BOT_TOKEN;
+  const webhookSecret = process.env.BALE_WEBHOOK_SECRET;
+  const ownerId = String(process.env.BALE_OWNER_ID || "").trim();
+  const baseUrl = (
+    process.env.BALE_WEBHOOK_BASE_URL ||
+    "https://madrase-man.onrender.com"
+  ).replace(/\/+$/, "");
+
+  if (!token || !webhookSecret || !ownerId) {
+    throw new Error("تنظیمات ربات بله در Render کامل نیست");
+  }
+
+  if (webhookSecret.length < 32) {
+    throw new Error("کلید Webhook باید حداقل ۳۲ کاراکتر باشد");
+  }
+
+  if (!/^\d+$/.test(ownerId)) {
+    throw new Error("شناسه مالک باید عددی باشد");
+  }
+
+  if (!baseUrl.startsWith("https://")) {
+    throw new Error("آدرس Webhook باید HTTPS باشد");
+  }
+
+  return {
+    token,
+    webhookSecret,
+    ownerId,
+    webhookUrl: `${baseUrl}/api/bale/webhook/${webhookSecret}`
+  };
+}
+
+async function baleRequest(token, method, body = {}) {
+  const response = await fetch(
+    `https://tapi.bale.ai/bot${token}/${method}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok || !data?.ok) {
+    throw new Error(
+      data?.description || `خطا در ارتباط با بله (${response.status})`
+    );
+  }
+
+  return data.result;
 }
 
 function verifyOwner(req, res, ownerSecret) {
@@ -25,58 +77,22 @@ function verifyOwner(req, res, ownerSecret) {
   return true;
 }
 
-function getConfig() {
-  const token = process.env.BALE_BOT_TOKEN;
-  const webhookSecret = process.env.BALE_WEBHOOK_SECRET;
-  const baseUrl = (
-    process.env.BALE_WEBHOOK_BASE_URL ||
-    "https://madrase-man.onrender.com"
-  ).replace(/\/+$/, "");
-
-  if (!token || !webhookSecret) {
-    throw new Error("تنظیمات ربات بله در Render کامل نیست");
-  }
-
-  if (webhookSecret.length < 32) {
-    throw new Error("BALE_WEBHOOK_SECRET باید حداقل ۳۲ کاراکتر باشد");
-  }
-
-  if (!baseUrl.startsWith("https://")) {
-    throw new Error("آدرس Webhook باید HTTPS باشد");
-  }
-
-  return {
-    token,
-    webhookSecret,
-    baseUrl,
-    webhookUrl: `${baseUrl}/api/bale/webhook/${webhookSecret}`
-  };
+function ownerMenu() {
+  return (
+    "👑 پنل مدیریت مالک\n\n" +
+    "به پنل اختصاصی مدیریت ربات خوش آمدید.\n\n" +
+    "🏫 /schools - آمار مدارس\n" +
+    "👥 /users - آمار کاربران\n" +
+    "💳 /payments - درخواست‌های خرید\n" +
+    "🔄 /renewals - درخواست‌های تمدید\n" +
+    "📢 /broadcast - پیام همگانی\n" +
+    "⚙️ /settings - تنظیمات ربات\n\n" +
+    "برای خروج از پنل /start را ارسال کنید."
+  );
 }
 
-async function baleRequest(token, method, body = {}) {
-  const url = `https://tapi.bale.ai/bot${token}/${method}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  });
-
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok || !data?.ok) {
-    throw new Error(
-      data?.description || `خطا در ارتباط با بله (${response.status})`
-    );
-  }
-
-  return data.result;
-}
-
-// وضعیت اتصال ربات
 export function createBaleRouter({ ownerSecret }) {
+  const router = express.Router();
 
   router.post("/api/owner/bale/status", async (req, res) => {
     if (!verifyOwner(req, res, ownerSecret)) return;
@@ -89,11 +105,9 @@ export function createBaleRouter({ ownerSecret }) {
         baleRequest(config.token, "getWebhookInfo")
       ]);
 
-      const connected = webhook?.url === config.webhookUrl;
-
       res.json({
         ok: true,
-        connected,
+        connected: webhook?.url === config.webhookUrl,
         bot: {
           name: bot?.first_name || "ربات بله",
           username: bot?.username || null
@@ -101,7 +115,6 @@ export function createBaleRouter({ ownerSecret }) {
         pendingUpdates: webhook?.pending_update_count || 0,
         lastError: webhook?.last_error_message || null
       });
-
     } catch (error) {
       res.status(400).json({
         ok: false,
@@ -111,17 +124,13 @@ export function createBaleRouter({ ownerSecret }) {
     }
   });
 
-  // اتصال ربات
   router.post("/api/owner/bale/connect", async (req, res) => {
     if (!verifyOwner(req, res, ownerSecret)) return;
 
     try {
       const config = getConfig();
-
-      // ابتدا اعتبار توکن بررسی می‌شود
       const bot = await baleRequest(config.token, "getMe");
 
-      // سپس Webhook ثبت می‌شود
       const result = await baleRequest(config.token, "setWebhook", {
         url: config.webhookUrl
       });
@@ -137,12 +146,10 @@ export function createBaleRouter({ ownerSecret }) {
           name: bot?.first_name || "ربات بله",
           username: bot?.username || null
         },
-        message: "ربات با موفقیت به سامانه متصل شد"
+        message: "ربات با موفقیت متصل شد"
       });
-
     } catch (error) {
       console.error("Bale connect error:", error.message);
-
       res.status(400).json({
         ok: false,
         error: error.message
@@ -150,13 +157,11 @@ export function createBaleRouter({ ownerSecret }) {
     }
   });
 
-  // قطع اتصال ربات
   router.post("/api/owner/bale/disconnect", async (req, res) => {
     if (!verifyOwner(req, res, ownerSecret)) return;
 
     try {
       const { token } = getConfig();
-
       await baleRequest(token, "deleteWebhook");
 
       res.json({
@@ -164,7 +169,6 @@ export function createBaleRouter({ ownerSecret }) {
         connected: false,
         message: "Webhook ربات غیرفعال شد"
       });
-
     } catch (error) {
       res.status(400).json({
         ok: false,
@@ -173,7 +177,6 @@ export function createBaleRouter({ ownerSecret }) {
     }
   });
 
-  // دریافت پیام‌های ورودی بله
   router.post("/api/bale/webhook/:secret", async (req, res) => {
     let config;
 
@@ -183,45 +186,58 @@ export function createBaleRouter({ ownerSecret }) {
       return res.sendStatus(503);
     }
 
-    // مسیر Webhook خودش یک رمز طولانی و محرمانه دارد
     if (!safeCompare(req.params.secret, config.webhookSecret)) {
       return res.sendStatus(404);
     }
 
     try {
-      const update = req.body;
-      const message = update?.message;
+      const message = req.body?.message;
 
       if (!message?.chat?.id) {
         return res.json({ ok: true });
       }
 
-      const text = String(message.text || "").trim();
+      const chatId = message.chat.id;
+      const senderId = String(message.from?.id || "");
+      const incomingText = String(message.text || "").trim();
 
-      let reply = "";
+      let reply;
 
-      if (text === "/start" || text.startsWith("/start ")) {
+      if (incomingText === "/start" || incomingText.startsWith("/start ")) {
         reply =
           "🧡 به ربات دستیار مدیریت مدرسه خوش آمدید!\n\n" +
-          "🤖 همراه هوشمند شما برای مدیریت آسان‌تر امور مدرسه\n\n" +
-          "🏫 آموزش و راهنمای سامانه\n" +
-          "💳 اطلاعات خرید و تمدید اشتراک\n" +
-          "⏳ پیگیری اعتبار اشتراک\n" +
-          "🧑‍💻 ارتباط با پشتیبانی\n\n" +
-          "✨ مدیریت هوشمند مدرسه، ساده‌تر از همیشه!";
+          "🤖 همراه هوشمند مدارس\n\n" +
+          "برای مشاهده امکانات، از دستورات ربات استفاده کنید.";
+      } else if (incomingText === "/owner") {
+        if (senderId !== config.ownerId) {
+          reply = "⛔ شما اجازه دسترسی به پنل مالک را ندارید.";
+        } else {
+          reply = ownerMenu();
+        }
+      } else if (
+        ["/schools", "/users", "/payments", "/renewals",
+         "/broadcast", "/settings"].includes(incomingText)
+      ) {
+        if (senderId !== config.ownerId) {
+          reply = "⛔ دسترسی غیرمجاز است.";
+        } else {
+          reply =
+            "این بخش هنوز به دیتابیس متصل نشده است.\n" +
+            "در مرحله بعد آن را فعال می‌کنیم.";
+        }
       } else {
         reply =
-          "سلام! 🧡\n" +
-          "برای شروع استفاده از دستیار مدیریت مدرسه، دستور /start را ارسال کنید.";
+          "سلام! 🧡\n\n" +
+          "برای شروع دستور /start را ارسال کنید.\n" +
+          "برای ورود مالک، دستور /owner مخصوص حساب مالک است.";
       }
 
       await baleRequest(config.token, "sendMessage", {
-        chat_id: message.chat.id,
+        chat_id: chatId,
         text: reply
       });
 
       return res.json({ ok: true });
-
     } catch (error) {
       console.error("Bale webhook error:", error.message);
       return res.sendStatus(500);
