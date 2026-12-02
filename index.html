@@ -145,6 +145,32 @@
             <h4 style="margin-bottom:10px; color:#58a6ff;">📜 لیست تمام مدیران</h4>
             <div id="adminsListContent">در حال بارگذاری...</div>
             <button onclick="loadAdminsList()" style="background:#30363d; margin-top:10px;">🔄 بروزرسانی لیست</button>
+            
+<!-- مدیریت ربات بله -->
+<div style="margin-top:20px; border-top:2px solid #30363d; padding-top:15px;">
+    <h4 style="color:#d29922; margin-bottom:12px;">
+        🤖 مدیریت ربات بله
+    </h4>
+
+    <div id="baleStatusBox"
+         style="background:#161b22; padding:12px; border-radius:8px;
+         margin-bottom:10px; font-size:13px;">
+        وضعیت ربات هنوز بررسی نشده است.
+    </div>
+
+    <button onclick="checkBaleStatus()" style="background:#1f6feb;">
+        🔍 بررسی وضعیت اتصال
+    </button>
+
+    <button onclick="connectBaleBot()" style="background:#238636;">
+        🔗 اتصال ربات به سامانه
+    </button>
+
+    <button onclick="disconnectBaleBot()" style="background:#da3633;">
+        🔌 قطع اتصال ربات
+    </button>
+</div>
+            
         </div>
     </div>
 
@@ -304,6 +330,99 @@
                 if (data.ok) { alert(`✅ مدیر «${data.deleted.username}» و تمام اطلاعات وابسته حذف شد.`); loadAdminsList(); } else { alert('❌ ' + data.error); }
             } catch (err) { alert('❌ خطای شبکه: ' + err.message); }
         }
+
+        
+async function baleOwnerRequest(action) {
+    if (!ownerSecretCache) {
+        throw new Error("ابتدا باید وارد پنل مالک شوید");
+    }
+
+    const response = await fetch(
+        `${API_BASE}/owner/bale/${action}`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                ownerSecret: ownerSecretCache
+            })
+        }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
+        throw new Error(data.error || "خطا در ارتباط با ربات");
+    }
+
+    return data;
+}
+
+async function checkBaleStatus() {
+    const box = document.getElementById("baleStatusBox");
+    box.innerText = "⏳ در حال بررسی وضعیت ربات...";
+
+    try {
+        const data = await baleOwnerRequest("status");
+
+        if (data.connected) {
+            box.innerHTML =
+                `🟢 ربات متصل است<br>` +
+                `🤖 نام: ${data.bot.name}<br>` +
+                `📨 پیام‌های در انتظار: ${data.pendingUpdates}`;
+        } else {
+            box.innerHTML =
+                `🔴 ربات متصل نیست<br>` +
+                `🤖 نام: ${data.bot?.name || "نامشخص"}`;
+        }
+
+        if (data.lastError) {
+            box.innerHTML +=
+                `<br>⚠️ آخرین خطا: ${data.lastError}`;
+        }
+    } catch (error) {
+        box.innerText = "❌ " + error.message;
+    }
+}
+
+async function connectBaleBot() {
+    if (!confirm("آیا می‌خواهید ربات بله را به سامانه متصل کنید؟")) {
+        return;
+    }
+
+    const box = document.getElementById("baleStatusBox");
+    box.innerText = "⏳ در حال اتصال ربات...";
+
+    try {
+        const data = await baleOwnerRequest("connect");
+
+        box.innerText =
+            "✅ " + data.message +
+            "\n🤖 نام ربات: " + data.bot.name;
+
+        alert("✅ ربات با موفقیت متصل شد");
+    } catch (error) {
+        box.innerText = "❌ " + error.message;
+    }
+}
+
+async function disconnectBaleBot() {
+    if (!confirm("آیا از قطع اتصال ربات مطمئن هستید؟")) {
+        return;
+    }
+
+    const box = document.getElementById("baleStatusBox");
+    box.innerText = "⏳ در حال قطع اتصال...";
+
+    try {
+        const data = await baleOwnerRequest("disconnect");
+        box.innerText = "🔴 " + data.message;
+        alert("اتصال ربات قطع شد");
+    } catch (error) {
+        box.innerText = "❌ " + error.message;
+    }
+}
 
         // ============================================
         // منطق ورود
