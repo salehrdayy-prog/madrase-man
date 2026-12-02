@@ -163,7 +163,7 @@ function safeCompare(a, b) {
 
 app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "10mb" }));
-app.use(createBaleRouter({ ownerSecret: OWNER_SECRET }));
+app.use(createBaleRouter({ ownerSecret: OWNER_SECRET, pool }));
 
 async function checkAdminSubscription(req, res, next) {
   try {
