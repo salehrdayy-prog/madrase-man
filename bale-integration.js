@@ -233,6 +233,15 @@ export function createBaleRouter({ ownerSecret }) {
       const chatId = message.chat.id;
       const senderId = String(message.from?.id || "");
       console.log("BALE MESSAGE FIELDS:", Object.keys(message || {}));
+      console.log("BALE INVOICE FIELDS:", Object.keys(message?.invoice || {}));
+
+console.log("BALE INVOICE SUMMARY:", {
+  title: message?.invoice?.title,
+  description: message?.invoice?.description,
+  currency: message?.invoice?.currency,
+  total_amount: message?.invoice?.total_amount,
+  hasPayload: !!message?.invoice?.payload
+});
       console.log("BALE CHAT TYPE:", message?.chat?.type);
       const incomingText = String(message.text || "").trim();
 
