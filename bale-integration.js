@@ -23,7 +23,6 @@ const BUTTONS = {
   LIST_REQUIRED_CHANNELS: "📋 فهرست کانال‌ها",
   REMOVE_REQUIRED_CHANNEL: "🗑 حذف کانال",
   TOGGLE_REQUIRED_CHANNELS: "🔄 روشن/خاموش عضویت اجباری",
-  CHECK_MEMBERSHIP: "✅ عضو شدم / بررسی عضویت",
 
   CONFIRM_DELETE: "⚠️ بله، حذف شود",
   BROADCAST: "📢 پیام همگانی",
@@ -31,6 +30,8 @@ const BUTTONS = {
   BACK: "🔙 بازگشت به منوی مالک",
   CANCEL: "❌ لغو عملیات"
 };
+
+const MEMBERSHIP_CALLBACK = "check_membership";
 
 function safeCompare(a, b) {
   const x = Buffer.from(String(a || ""));
@@ -249,16 +250,33 @@ function requiredChannelsMenu() {
   };
 }
 
-// کیبورد بررسی عضویت کاربران
-function membershipMenu() {
+/*
+ * کیبورد شیشه‌ای عضویت اجباری
+ *
+ * برای هر کانال یک دکمه URL ساخته می‌شود.
+ * دکمه بررسی عضویت نیز callback دارد.
+ */
+function membershipInlineMenu(channels) {
+  const inlineKeyboard = [];
+
+  for (const channel of channels) {
+    inlineKeyboard.push([
+      {
+        text: `📢 ${channel.title || "عضویت در کانال"}`,
+        url: channel.invite_link
+      }
+    ]);
+  }
+
+  inlineKeyboard.push([
+    {
+      text: "✅ بررسی عضویت",
+      callback_data: MEMBERSHIP_CALLBACK
+    }
+  ]);
+
   return {
-    keyboard: [
-      [
-        { text: BUTTONS.CHECK_MEMBERSHIP }
-      ]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
+    inline_keyboard: inlineKeyboard
   };
 }
 
@@ -538,15 +556,7 @@ async function showMembershipPrompt(
   }
 
   let message =
-    "🔒 برای استفاده از قابلیت‌های ربات، ابتدا در کانال‌های زیر عضو شوید و سپس دکمه «عضو شدم / بررسی عضویت» را بزنید.\n\n";
-
-  for (let i = 0; i < channels.length; i++) {
-    const channel = channels[i];
-
-    message +=
-      `${i + 1}. ${channel.title || "کانال عضویت"}\n` +
-      `${channel.invite_link}\n\n`;
-  }
+    "🔒 برای استفاده از قابلیت‌های ربات، ابتدا در کانال‌های زیر عضو شوید.\n\n";
 
   if (options.technicalError) {
     message +=
@@ -557,13 +567,13 @@ async function showMembershipPrompt(
   }
 
   message +=
-    "پس از عضویت در همه کانال‌ها، دکمه زیر را بزنید تا عضویت شما بررسی شود.";
+    "ابتدا دکمه کانال را بزنید و عضو شوید؛ سپس دکمه «بررسی عضویت» را انتخاب کنید.";
 
   return sendMessage(
     token,
     userId,
     message,
-    membershipMenu()
+    membershipInlineMenu(channels)
   );
 }
 
@@ -599,6 +609,68 @@ async function handleMembershipCheck(pool, token, userId) {
     userId,
     "✅ عضویت شما در تمام کانال‌ها تأیید شد.\n\nاکنون می‌توانید از امکانات ربات استفاده کنید.",
     mainMenu()
+  );
+}
+
+/*
+ * پردازش دکمه شیشه‌ای «بررسی عضویت»
+ */
+async function handleMembershipCallback(pool, config, callbackQuery) {
+  if (!callbackQuery?.id || !callbackQuery?.from) {
+    return;
+  }
+
+  if (callbackQuery.data !== MEMBERSHIP_CALLBACK) {
+    return;
+  }
+
+  const userId = String(callbackQuery.from.id);
+  const chat = callbackQuery.message?.chat;
+
+  // دکمه بررسی عضویت فقط در گفت‌وگوی خصوصی ربات معتبر است.
+  if (!chat || chat.type !== "private") {
+    try {
+      await baleRequest(config.token, "answerCallbackQuery", {
+        callback_query_id: callbackQuery.id,
+        text: "این دکمه فقط در گفت‌وگوی خصوصی ربات قابل استفاده است.",
+        show_alert: true
+      });
+    } catch (error) {
+      console.error("Callback answer error:", error.message);
+    }
+
+    return;
+  }
+
+  // مالک از عضویت اجباری مستثنا است.
+  if (userId === String(config.ownerId)) {
+    try {
+      await baleRequest(config.token, "answerCallbackQuery", {
+        callback_query_id: callbackQuery.id,
+        text: "حساب مالک نیازی به بررسی عضویت ندارد."
+      });
+    } catch (error) {
+      console.error("Callback answer error:", error.message);
+    }
+
+    return;
+  }
+
+  try {
+    await baleRequest(config.token, "answerCallbackQuery", {
+      callback_query_id: callbackQuery.id,
+      text: "در حال بررسی عضویت شما..."
+    });
+  } catch (error) {
+    console.error("Callback answer error:", error.message);
+  }
+
+  await saveBotUser(pool, callbackQuery.from);
+
+  return handleMembershipCheck(
+    pool,
+    config.token,
+    userId
   );
 }
 
@@ -1042,8 +1114,7 @@ async function saveRequiredChannelLink(pool, token, ownerId, state, link) {
       ownerId,
       `✅ کانال با موفقیت ثبت شد.\n\n` +
       `نام کانال: ${title || "بدون عنوان"}\n` +
-      `شناسه: ${channelId}\n` +
-      `لینک: ${value}\n\n` +
+      `شناسه: ${channelId}\n\n` +
       "از این پس عضویت در این کانال برای کاربران الزامی است.",
       requiredChannelsMenu()
     );
@@ -2370,7 +2441,7 @@ async function handleMessage(pool, config, update, message) {
     return;
   }
 
-  // از این قسمت به بعد تمام کاربران عادی باید عضویت داشته باشند.
+  // تمام کاربران عادی باید در کانال‌های اجباری عضو باشند.
   const membershipEnabled = await isRequiredMembershipEnabled(pool);
   const requiredChannels = await getRequiredChannels(pool);
 
@@ -2378,14 +2449,6 @@ async function handleMessage(pool, config, update, message) {
     membershipEnabled &&
     requiredChannels.length > 0
   ) {
-    if (text === BUTTONS.CHECK_MEMBERSHIP) {
-      return handleMembershipCheck(
-        pool,
-        config.token,
-        userId
-      );
-    }
-
     const membership = await checkUserMembership(
       pool,
       config.token,
@@ -2393,6 +2456,8 @@ async function handleMessage(pool, config, update, message) {
     );
 
     if (membership.technicalError) {
+      await clearState(pool, userId);
+
       return showMembershipPrompt(
         pool,
         config.token,
@@ -2402,8 +2467,7 @@ async function handleMessage(pool, config, update, message) {
     }
 
     if (!membership.allowed) {
-      // وضعیت قبلی کاربر پاک می‌شود تا پس از خروج از کانال
-      // نتواند ادامه عملیات قبلی را بدون عضویت انجام دهد.
+      // اگر کاربر کانال را ترک کرده باشد، دسترسی دوباره قفل می‌شود.
       await clearState(pool, userId);
 
       return showMembershipPrompt(
@@ -2631,19 +2695,15 @@ export function createBaleRouter({ ownerSecret, pool }) {
         return;
       }
 
-      // سازگاری با دکمه‌های شیشه‌ای قدیمی
+      // پردازش دکمه شیشه‌ای بررسی عضویت
       if (update.callback_query) {
-        console.log(
-          "Old inline callback received:",
-          update.callback_query.data
+        await handleMembershipCallback(
+          pool,
+          config,
+          update.callback_query
         );
 
-        await sendMessage(
-          config.token,
-          config.ownerId,
-          "این منو قدیمی است. لطفاً دستور /start را ارسال کنید تا کیبورد جدید نمایش داده شود.",
-          ownerMenu()
-        );
+        return;
       }
     } catch (error) {
       console.error(
