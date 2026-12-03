@@ -15,9 +15,10 @@ const BUTTONS = {
   USERS: "👥 کاربران",
   PAYMENTS: "🛒 درخواست‌های خرید",
   RENEWALS: "🔄 درخواست‌های تمدید",
+  DELETE_ADMIN: "🗑 حذف مدیر",
+  CONFIRM_DELETE: "⚠️ بله، حذف شود",
   BROADCAST: "📢 پیام همگانی",
   SETTINGS: "⚙️ تنظیمات",
-  TEST_CHANNEL: "📡 آزمایش کانال گزارش",
   BACK: "🔙 بازگشت به منوی مالک",
   CANCEL: "❌ لغو عملیات"
 };
@@ -54,7 +55,6 @@ function getConfig() {
   return config;
 }
 
-// تبدیل شناسه پیام به عدد صحیح معتبر
 function normalizeMessageId(messageId) {
   const id = Number(messageId);
 
@@ -128,7 +128,7 @@ async function forwardMessage(token, chatId, fromChatId, messageId) {
   return baleRequest(token, "forwardMessage", payload);
 }
 
-// کیبورد معمولی مدیر
+// کیبورد مدیر
 function mainMenu() {
   return {
     keyboard: [
@@ -148,7 +148,7 @@ function mainMenu() {
   };
 }
 
-// کیبورد معمولی مالک
+// کیبورد مالک
 function ownerMenu() {
   return {
     keyboard: [
@@ -161,14 +161,30 @@ function ownerMenu() {
         { text: BUTTONS.RENEWALS }
       ],
       [
+        { text: BUTTONS.DELETE_ADMIN }
+      ],
+      [
         { text: BUTTONS.MANAGER_PANEL }
       ],
       [
         { text: BUTTONS.BROADCAST },
         { text: BUTTONS.SETTINGS }
+      ]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+// کیبورد تأیید حذف مدیر
+function deleteConfirmMenu() {
+  return {
+    keyboard: [
+      [
+        { text: BUTTONS.CONFIRM_DELETE }
       ],
       [
-        { text: BUTTONS.TEST_CHANNEL }
+        { text: BUTTONS.CANCEL }
       ]
     ],
     resize_keyboard: true,
@@ -308,7 +324,7 @@ async function getInvoiceTemplate(pool) {
   return result.rows[0] || null;
 }
 
-// ارسال فاکتور واقعی برای مدیر
+// ارسال فاکتور برای مدیر
 async function sendInvoiceToUser(pool, token, userId, requestId) {
   const template = await getInvoiceTemplate(pool);
 
@@ -367,7 +383,7 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
   }
 }
 
-// آزمایش ارسال فاکتور برای خود مالک
+// ارسال فاکتور آزمایشی برای مالک
 async function sendTestInvoice(pool, token, ownerId) {
   const template = await getInvoiceTemplate(pool);
 
@@ -376,18 +392,12 @@ async function sendTestInvoice(pool, token, ownerId) {
       token,
       ownerId,
       "❌ هنوز فاکتوری ثبت نشده است.\n\n" +
-      "ابتدا فاکتور پرداخت را از حساب مالک در گروهی که ربات عضو آن است ارسال کنید.",
+      "ابتدا فاکتور پرداخت را از حساب مالک در گفت‌وگویی که ربات به آن دسترسی دارد ارسال کنید.",
       ownerMenu()
     );
   }
 
   try {
-    console.log("Owner test invoice details:", {
-      destinationChatId: String(ownerId),
-      sourceChatId: String(template.chat_id),
-      messageId: template.message_id
-    });
-
     await forwardMessage(
       token,
       String(ownerId),
@@ -399,11 +409,9 @@ async function sendTestInvoice(pool, token, ownerId) {
       token,
       ownerId,
       "✅ فاکتور آزمایشی ارسال شد.\n\n" +
-      "این فقط یک آزمایش است و هیچ درخواست پرداخت یا اشتراک واقعی ایجاد نشده است.",
+      "این آزمایش هیچ درخواست پرداخت یا اشتراک واقعی ایجاد نمی‌کند.",
       managerTestMenu()
     );
-
-    console.log("Owner test invoice forwarded successfully.");
   } catch (error) {
     console.error("Owner test invoice error:", error);
 
@@ -619,43 +627,7 @@ async function showSettings(pool, token, config) {
   );
 }
 
-async function testReportChannel(token, config) {
-  if (!config.reportChannelId) {
-    return sendMessage(
-      token,
-      config.ownerId,
-      "❌ شناسه کانال تنظیم نشده است.\n\n" +
-      "متغیر BALE_REPORT_CHANNEL_ID را در Render اضافه کنید.",
-      ownerMenu()
-    );
-  }
-
-  try {
-    await sendMessage(
-      token,
-      config.reportChannelId,
-      "📡 تست اتصال ربات مدیریت مدرسه به کانال گزارش\n\n✅ اتصال موفق است."
-    );
-
-    await sendMessage(
-      token,
-      config.ownerId,
-      "✅ پیام آزمایشی با موفقیت در کانال ارسال شد.",
-      ownerMenu()
-    );
-  } catch (error) {
-    console.error("Channel test error:", error);
-
-    await sendMessage(
-      token,
-      config.ownerId,
-      `❌ ارسال پیام آزمایشی ناموفق بود:\n${error.message}\n\n` +
-      "بررسی کنید ربات در کانال عضو و مجاز به ارسال پیام باشد.",
-      ownerMenu()
-    );
-  }
-}
-
+// انتشار گزارش پرداخت تأییدشده در کانال
 async function publishReport(token, config, request, admin) {
   if (!config.reportChannelId) {
     console.log("Report channel is not configured.");
@@ -904,6 +876,138 @@ async function showRequestDetail(pool, token, ownerId, id) {
   );
 }
 
+// شروع فرآیند حذف مدیر
+async function startDeleteAdmin(pool, token, ownerId) {
+  await setState(pool, ownerId, "waiting_delete_admin_lookup", {});
+
+  return sendMessage(
+    token,
+    ownerId,
+    "🗑 حذف مدیر مدرسه\n\n" +
+    "شناسه عددی مدیر یا نام کاربری او را ارسال کنید.\n\n" +
+    "برای لغو، دکمه لغو عملیات را بزنید.",
+    deleteConfirmMenu()
+  );
+}
+
+// جست‌وجوی مدیر برای حذف
+async function findAdminForDeletion(pool, token, ownerId, searchText) {
+  const value = String(searchText || "").trim().replace(/^@/, "");
+
+  if (!value) {
+    return sendMessage(
+      token,
+      ownerId,
+      "شناسه یا نام کاربری را وارد کنید:",
+      deleteConfirmMenu()
+    );
+  }
+
+  let result;
+
+  if (/^\d+$/.test(value)) {
+    result = await pool.query(
+      `SELECT id, username, school_name, subscription_active,
+              subscription_expires_at, subscription_code
+       FROM admins
+       WHERE id = $1`,
+      [Number(value)]
+    );
+  } else {
+    result = await pool.query(
+      `SELECT id, username, school_name, subscription_active,
+              subscription_expires_at, subscription_code
+       FROM admins
+       WHERE username = $1`,
+      [value]
+    );
+  }
+
+  if (!result.rows.length) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ مدیری با این شناسه یا نام کاربری پیدا نشد.\n\nدوباره شناسه یا نام کاربری را وارد کنید:",
+      deleteConfirmMenu()
+    );
+  }
+
+  const admin = result.rows[0];
+
+  await setState(
+    pool,
+    ownerId,
+    "confirm_delete_admin",
+    { adminId: admin.id }
+  );
+
+  const expiry = admin.subscription_expires_at
+    ? new Date(admin.subscription_expires_at).toLocaleDateString("fa-IR")
+    : "ثبت نشده";
+
+  return sendMessage(
+    token,
+    ownerId,
+    `⚠️ تأیید حذف مدیر\n\n` +
+    `نام مدرسه: ${admin.school_name}\n` +
+    `شناسه مدیر: ${admin.id}\n` +
+    `نام کاربری: ${admin.username}\n` +
+    `کد اشتراک: ${admin.subscription_code || "ثبت نشده"}\n` +
+    `وضعیت اشتراک: ${admin.subscription_active ? "فعال" : "غیرفعال"}\n` +
+    `پایان اشتراک: ${expiry}\n\n` +
+    `⚠️ با حذف این مدیر، اطلاعات وابسته به او نیز طبق تنظیمات دیتابیس حذف می‌شوند؛ از جمله اطلاعات معلمان، کلاس‌ها و دانش‌آموزان مرتبط.\n\n` +
+    `اگر از حذف این مدرسه مطمئن هستید، دکمه تأیید حذف را بزنید.`,
+    deleteConfirmMenu()
+  );
+}
+
+// حذف نهایی مدیر پس از تأیید مالک
+async function confirmDeleteAdmin(pool, token, ownerId, state) {
+  const adminId = Number(state.data?.adminId);
+
+  if (!Number.isSafeInteger(adminId) || adminId <= 0) {
+    await clearState(pool, ownerId);
+
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ اطلاعات مدیر برای حذف معتبر نیست. دوباره اقدام کنید.",
+      ownerMenu()
+    );
+  }
+
+  const result = await pool.query(
+    `DELETE FROM admins
+     WHERE id = $1
+     RETURNING id, username, school_name`,
+    [adminId]
+  );
+
+  await clearState(pool, ownerId);
+
+  if (!result.rows.length) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ مدیر موردنظر پیدا نشد یا قبلاً حذف شده است.",
+      ownerMenu()
+    );
+  }
+
+  const deleted = result.rows[0];
+
+  return sendMessage(
+    token,
+    ownerId,
+    `✅ مدیر با موفقیت حذف شد.\n\n` +
+    `نام مدرسه: ${deleted.school_name}\n` +
+    `شناسه مدیر: ${deleted.id}\n` +
+    `نام کاربری: ${deleted.username}\n\n` +
+    "اطلاعات وابسته‌ای که رابطه حذف آبشاری دارند نیز حذف شده‌اند.",
+    ownerMenu()
+  );
+}
+
 async function handleOwnerCommand(pool, token, config, text, userId) {
   if (
     text === "/owner" ||
@@ -950,12 +1054,12 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
     );
   }
 
-  if (text === BUTTONS.SETTINGS || text === "/settings") {
-    return showSettings(pool, token, config);
+  if (text === BUTTONS.DELETE_ADMIN || text === "/deleteadmin") {
+    return startDeleteAdmin(pool, token, userId);
   }
 
-  if (text === BUTTONS.TEST_CHANNEL || text === "/testchannel") {
-    return testReportChannel(token, config);
+  if (text === BUTTONS.SETTINGS || text === "/settings") {
+    return showSettings(pool, token, config);
   }
 
   if (text === BUTTONS.BROADCAST || text === "/broadcast") {
@@ -1123,7 +1227,7 @@ async function handleReceipt(pool, token, config, message, state) {
     [
       requestId,
       String(message.chat.id),
-      message.message_id,
+      normalizeMessageId(message.message_id),
       type,
       userId
     ]
@@ -1198,13 +1302,7 @@ async function handleTextState(pool, token, config, message, state) {
   const text = String(message.text || "").trim();
 
   if (state.state === "waiting_receipt") {
-    return handleReceipt(
-      pool,
-      token,
-      config,
-      message,
-      state
-    );
+    return handleReceipt(pool, token, config, message, state);
   }
 
   if (state.state === "waiting_broadcast") {
@@ -1213,6 +1311,43 @@ async function handleTextState(pool, token, config, message, state) {
     }
 
     return handleBroadcast(pool, token, config, message);
+  }
+
+  // دریافت شناسه یا نام کاربری مدیر برای حذف
+  if (state.state === "waiting_delete_admin_lookup") {
+    if (userId !== String(config.ownerId)) {
+      return clearState(pool, userId);
+    }
+
+    return findAdminForDeletion(
+      pool,
+      token,
+      userId,
+      text
+    );
+  }
+
+  // تأیید حذف مدیر
+  if (state.state === "confirm_delete_admin") {
+    if (userId !== String(config.ownerId)) {
+      return clearState(pool, userId);
+    }
+
+    if (text === BUTTONS.CONFIRM_DELETE) {
+      return confirmDeleteAdmin(
+        pool,
+        token,
+        userId,
+        state
+      );
+    }
+
+    return sendMessage(
+      token,
+      userId,
+      "برای حذف مدیر، دکمه تأیید حذف را بزنید یا عملیات را لغو کنید.",
+      deleteConfirmMenu()
+    );
   }
 
   // آزمایش خرید مدیر توسط مالک
@@ -1255,9 +1390,7 @@ async function handleTextState(pool, token, config, message, state) {
 
     await clearState(pool, userId);
 
-    await sendTestInvoice(pool, token, userId);
-
-    return;
+    return sendTestInvoice(pool, token, userId);
   }
 
   if (state.state === "buy_school_name") {
@@ -1559,9 +1692,9 @@ async function handleMessage(pool, config, update, message) {
       text === "/users" ||
       text === "/payments" ||
       text === "/renewals" ||
+      text === "/deleteadmin" ||
       text === "/settings" ||
       text === "/broadcast" ||
-      text === "/testchannel" ||
       text === "/testinvoice"
     ) {
       return handleOwnerCommand(
@@ -1578,9 +1711,9 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.USERS ||
       text === BUTTONS.PAYMENTS ||
       text === BUTTONS.RENEWALS ||
+      text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
-      text === BUTTONS.TEST_CHANNEL ||
       text === BUTTONS.MANAGER_PANEL
     ) {
       return handleOwnerCommand(
@@ -1654,7 +1787,7 @@ async function handleMessage(pool, config, update, message) {
   }
 }
 
-// دریافت پیام کانال و اعلام شناسه به مالک
+// دریافت پیام کانال و اعلام شناسه کانال به مالک
 async function handleChannelPost(config, channelPost) {
   if (!channelPost?.chat?.id) {
     return;
