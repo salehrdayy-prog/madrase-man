@@ -383,6 +383,31 @@ async function createTables(pool) {
       updated_at TIMESTAMP DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS bale_account_link_codes (
+      code_hash TEXT PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bale_link_codes_owner
+      ON bale_account_link_codes (school_id, user_id, role, expires_at);
+
+    CREATE TABLE IF NOT EXISTS bale_account_links (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      bale_user_id TEXT NOT NULL UNIQUE,
+      bale_chat_id TEXT NOT NULL,
+      linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (school_id, user_id, role)
+    );
+
     INSERT INTO bale_bot_settings(setting_key, setting_value)
     VALUES('required_membership_enabled', 'true')
     ON CONFLICT(setting_key) DO NOTHING;
@@ -2267,6 +2292,125 @@ async function captureOwnerInvoice(pool, config, update, message) {
 }
 
 // ---------------------------------------------
+// اتصال امن حساب سایت به حساب بله با کد یک‌بارمصرف
+// ---------------------------------------------
+
+function normalizeDigits(value) {
+  return String(value || "")
+    .replace(/[۰-۹]/g, digit => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+    .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
+}
+
+async function handleAccountLinkCode(pool, token, message, rawText) {
+  const code = normalizeDigits(rawText).trim();
+  if (!/^\d{6}$/.test(code)) return false;
+
+  const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+  const client = await pool.connect();
+  let linkedAccount = null;
+
+  try {
+    await client.query("BEGIN");
+
+    const codeResult = await client.query(
+      `SELECT code_hash, school_id, user_id, role, expires_at, consumed_at
+         FROM bale_account_link_codes
+        WHERE code_hash = $1
+        FOR UPDATE`,
+      [codeHash]
+    );
+
+    if (!codeResult.rows.length) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    const linkCode = codeResult.rows[0];
+
+    if (linkCode.consumed_at || new Date(linkCode.expires_at) <= new Date()) {
+      await client.query("ROLLBACK");
+      await sendMessage(token, message.chat.id, "⏰ این کد اتصال منقضی شده یا قبلاً استفاده شده است. از داخل سایت کد تازه بگیرید.");
+      return true;
+    }
+
+    let accountCheck;
+    if (linkCode.role === "admin") {
+      accountCheck = await client.query(
+        "SELECT id FROM admins WHERE id = $1",
+        [linkCode.user_id]
+      );
+    } else {
+      accountCheck = await client.query(
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        [linkCode.user_id, linkCode.school_id]
+      );
+    }
+
+    if (!accountCheck.rows.length) {
+      await client.query("UPDATE bale_account_link_codes SET consumed_at = NOW() WHERE code_hash = $1", [codeHash]);
+      await client.query("COMMIT");
+      await sendMessage(token, message.chat.id, "❌ حساب مدرسه پیدا نشد. دوباره از سایت کد اتصال دریافت کنید.");
+      return true;
+    }
+
+    const baleUserId = String(message.from.id);
+    const baleChatId = String(message.chat.id);
+
+    await client.query(
+      `UPDATE bale_account_link_codes
+          SET consumed_at = NOW()
+        WHERE code_hash = $1 AND consumed_at IS NULL`,
+      [codeHash]
+    );
+
+    await client.query(
+      `INSERT INTO bale_account_links
+        (school_id, user_id, role, bale_user_id, bale_chat_id)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (school_id, user_id, role)
+       DO UPDATE SET
+         bale_user_id = EXCLUDED.bale_user_id,
+         bale_chat_id = EXCLUDED.bale_chat_id,
+         updated_at = NOW()`,
+      [linkCode.school_id, linkCode.user_id, linkCode.role, baleUserId, baleChatId]
+    );
+
+    await client.query(
+      `INSERT INTO bale_user_preferences (school_id, user_id, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (school_id, user_id, role)
+       DO UPDATE SET role = EXCLUDED.role`,
+      [linkCode.school_id, linkCode.user_id, linkCode.role]
+    );
+
+    await client.query("COMMIT");
+    linkedAccount = { role: linkCode.role };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    if (error?.code === "23505") {
+      await sendMessage(token, message.chat.id, "⚠️ این حساب بله قبلاً به یک حساب مدرسه متصل شده است. ابتدا اتصال قبلی را بررسی کنید.");
+      return true;
+    }
+    console.error("Bale account linking error:", error);
+    await sendMessage(token, message.chat.id, "❌ هنگام اتصال حساب خطایی رخ داد. لطفاً دوباره از سایت کد تازه بگیرید.");
+    return true;
+  } finally {
+    client.release();
+  }
+
+  if (linkedAccount) {
+    await sendMessage(
+      token,
+      message.chat.id,
+      `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.`
+    );
+    return true;
+  }
+
+  return false;
+}
+
+// ---------------------------------------------
 // پردازش پیام‌های کاربران
 // ---------------------------------------------
 
@@ -2288,6 +2432,11 @@ async function handleMessage(pool, config, update, message) {
   await saveBotUser(pool, message.from);
 
   const text = String(message.text || "").trim();
+  const existingState = await getState(pool, userId);
+
+  if (!existingState && await handleAccountLinkCode(pool, config.token, message, text)) {
+    return;
+  }
 
   // مالک از عضویت اجباری مستثنا است.
   if (userId === String(config.ownerId)) {
@@ -2721,4 +2870,24 @@ export function createBaleRouter({ ownerSecret, pool }) {
   });
 
   return router;
+}
+
+// آداپتورهای امن مورد استفاده زمان‌بند دستیار روزانه
+export async function sendBaleNotification(chatId, text) {
+  const config = getConfig();
+  return sendMessage(config.token, String(chatId), String(text));
+}
+
+export async function resolveBaleChatId(pool, { userId, schoolId, role }) {
+  const result = await pool.query(
+    `SELECT bale_chat_id
+       FROM bale_account_links
+      WHERE user_id = $1
+        AND school_id = $2
+        AND role = $3
+      LIMIT 1`,
+    [String(userId), String(schoolId), String(role)]
+  );
+
+  return result.rows[0]?.bale_chat_id || null;
 }

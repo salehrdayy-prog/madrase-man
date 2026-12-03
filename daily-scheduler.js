@@ -70,23 +70,33 @@ export function startDailyScheduler({
   let timer = null;
 
   async function sendDueNotifications() {
-    // ابتدا اعلان‌های سررسیدشده به‌صورت اتمیک انتخاب و علامت‌گذاری می‌شوند.
+    // بازیابی اعلان‌هایی که پردازش آن‌ها با خاموش‌شدن ناگهانی سرور نیمه‌کاره مانده است.
+    await pool.query(`
+      UPDATE bale_notifications
+         SET status = 'pending', processing_at = NULL
+       WHERE status = 'failed'
+         AND processing_at IS NOT NULL
+         AND processing_at < NOW() - INTERVAL '5 minutes' 
+    `);
+
+    // اعلان با قفل ردیفی claim می‌شود؛ وضعیت sent فقط بعد از ارسال موفق ثبت می‌شود.
     const claimed = await pool.query(`
       WITH due AS (
         SELECT id
-        FROM bale_notifications
-        WHERE status = 'pending'
-          AND scheduled_at IS NOT NULL
-          AND scheduled_at <= NOW()
-        ORDER BY scheduled_at ASC
-        FOR UPDATE SKIP LOCKED
-        LIMIT 50
+          FROM bale_notifications
+         WHERE status = 'pending'
+           AND scheduled_at IS NOT NULL
+           AND scheduled_at <= NOW()
+         ORDER BY scheduled_at ASC
+         FOR UPDATE SKIP LOCKED
+         LIMIT 50
       )
       UPDATE bale_notifications n
-      SET status = 'sent',
-          sent_at = NOW()
-      FROM due
-      WHERE n.id = due.id
+         SET status = 'failed',
+             processing_at = NOW(),
+             attempt_count = attempt_count + 1
+        FROM due
+       WHERE n.id = due.id
       RETURNING n.*
     `);
 
@@ -98,23 +108,38 @@ export function startDailyScheduler({
           role: notification.role
         });
 
-        if (!chatId) {
-          throw new Error("شناسه گفت‌وگوی بله کاربر پیدا نشد.");
-        }
+        if (!chatId) throw new Error("شناسه گفت‌وگوی بله کاربر پیدا نشد.");
 
-        const message =
-          `🔔 ${notification.title}\n\n${notification.message}`;
-
+        const message = `🔔 ${notification.title}\n\n${notification.message}`;
         await sendMessage(chatId, message);
-      } catch (error) {
-        logError(`ارسال اعلان ${notification.id}`, error);
 
         await pool.query(
           `UPDATE bale_notifications
-              SET status = 'failed'
-            WHERE id = $1`,
+              SET status = 'sent', sent_at = NOW(), processing_at = NULL
+            WHERE id = $1 AND status = 'failed'`,
           [notification.id]
         );
+      } catch (error) {
+        logError(`ارسال اعلان ${notification.id}`, error);
+
+        // تا پنج بار تلاش مجدد انجام می‌شود؛ بعد از آن اعلان ناموفق باقی می‌ماند.
+        if (Number(notification.attempt_count || 0) >= 5) {
+          await pool.query(
+            `UPDATE bale_notifications
+                SET status = 'failed', processing_at = NULL
+              WHERE id = $1 AND status = 'failed'`,
+            [notification.id]
+          );
+        } else {
+          await pool.query(
+            `UPDATE bale_notifications
+                SET status = 'pending',
+                    processing_at = NULL,
+                    scheduled_at = NOW() + INTERVAL '2 minutes'
+              WHERE id = $1 AND status = 'failed'`,
+            [notification.id]
+          );
+        }
       }
     }
   }
@@ -140,12 +165,12 @@ export function startDailyScheduler({
 
     const inserted = await pool.query(
       `INSERT INTO bale_daily_digest_log
-        (school_id, user_id, digest_date, digest_type)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (school_id, user_id, digest_date, digest_type)
+        (school_id, user_id, role, digest_date, digest_type)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (school_id, user_id, role, digest_date, digest_type)
        DO NOTHING
        RETURNING id`,
-      [user.school_id, user.user_id, local.date, type]
+      [user.school_id, user.user_id, user.role, local.date, type]
     );
 
     if (!inserted.rows.length) return;

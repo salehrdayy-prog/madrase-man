@@ -90,6 +90,9 @@ export async function createDailyAssistantTables(pool) {
       message TEXT NOT NULL,
       notification_type TEXT DEFAULT 'general',
       scheduled_at TIMESTAMPTZ,
+      reference_id TEXT,
+      processing_at TIMESTAMPTZ,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
       sent_at TIMESTAMPTZ,
       read_at TIMESTAMPTZ,
       status TEXT NOT NULL DEFAULT 'pending'
@@ -100,8 +103,15 @@ export async function createDailyAssistantTables(pool) {
     CREATE INDEX IF NOT EXISTS idx_daily_notifications_user
       ON bale_notifications (school_id, user_id, created_at DESC);
 
+    ALTER TABLE bale_notifications ADD COLUMN IF NOT EXISTS reference_id TEXT;
+    ALTER TABLE bale_notifications ADD COLUMN IF NOT EXISTS processing_at TIMESTAMPTZ;
+    ALTER TABLE bale_notifications ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
+
     CREATE INDEX IF NOT EXISTS idx_daily_notifications_due
       ON bale_notifications (status, scheduled_at);
+
+    CREATE INDEX IF NOT EXISTS idx_daily_notifications_reference
+      ON bale_notifications (school_id, user_id, reference_id);
 
     CREATE TABLE IF NOT EXISTS bale_user_preferences (
       id BIGSERIAL PRIMARY KEY,
@@ -116,18 +126,31 @@ export async function createDailyAssistantTables(pool) {
       evening_time TIME NOT NULL DEFAULT '14:00',
       timezone TEXT NOT NULL DEFAULT 'Asia/Tehran',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (school_id, user_id)
+      UNIQUE (school_id, user_id, role)
     );
+
+    ALTER TABLE bale_user_preferences
+      DROP CONSTRAINT IF EXISTS bale_user_preferences_school_id_user_id_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_bale_user_preferences_actor
+      ON bale_user_preferences (school_id, user_id, role);
 
     CREATE TABLE IF NOT EXISTS bale_daily_digest_log (
       id BIGSERIAL PRIMARY KEY,
       school_id BIGINT NOT NULL,
       user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
       digest_date DATE NOT NULL,
       digest_type TEXT NOT NULL,
       sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (school_id, user_id, digest_date, digest_type)
+      UNIQUE (school_id, user_id, role, digest_date, digest_type)
     );
+
+    ALTER TABLE bale_daily_digest_log
+      ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'admin';
+    ALTER TABLE bale_daily_digest_log
+      DROP CONSTRAINT IF EXISTS bale_daily_digest_log_school_id_user_id_digest_date_digest_type_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_bale_daily_digest_actor_date_type
+      ON bale_daily_digest_log (school_id, user_id, role, digest_date, digest_type);
   `);
 }
 
@@ -137,8 +160,12 @@ export async function createDailyTask(pool, actorInput, data) {
   const description = cleanText(data?.description, 2000);
   const dueDate = data?.dueDate || new Date().toISOString().slice(0, 10);
 
-  if (!title) {
-    throw new Error("عنوان وظیفه الزامی است.");
+  if (!title) throw new Error("عنوان وظیفه الزامی است.");
+
+  const targetUserId = String(data?.userId || actor.userId);
+  const targetRole = normalizeRole(data?.role || actor.role);
+  if (!VALID_ROLES.includes(targetRole)) {
+    throw new Error("نقش دریافت‌کننده یادآوری معتبر نیست.");
   }
 
   const result = await pool.query(
@@ -147,19 +174,26 @@ export async function createDailyTask(pool, actorInput, data) {
        reminder_at, created_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [
-      actor.schoolId,
-      String(data?.userId || actor.userId),
-      data?.role || actor.role,
-      title,
-      description,
-      dueDate,
-      data?.reminderAt || null,
-      actor.userId
-    ]
+    [actor.schoolId, targetUserId, targetRole, title, description,
+     dueDate, data?.reminderAt || null, actor.userId]
   );
 
-  return result.rows[0];
+  const task = result.rows[0];
+
+  if (data?.reminderAt) {
+    await pool.query(
+      `INSERT INTO bale_notifications
+        (school_id, user_id, role, title, message, notification_type,
+         scheduled_at, reference_id, status)
+       VALUES ($1, $2, $3, $4, $5, 'task_reminder', $6, $7, 'pending')`,
+      [actor.schoolId, targetUserId, targetRole,
+       `یادآوری وظیفه: ${title}`,
+       description || `زمان انجام وظیفه «${title}» رسیده است.`,
+       data.reminderAt, String(task.id)]
+    );
+  }
+
+  return task;
 }
 
 export async function getDailyTasks(pool, actorInput, options = {}) {
@@ -218,6 +252,13 @@ export async function completeDailyTask(pool, actorInput, taskId) {
     throw new Error("وظیفه پیدا نشد یا قبلاً تکمیل شده است.");
   }
 
+  await pool.query(
+    `UPDATE bale_notifications SET status = 'cancelled'
+      WHERE school_id = $1 AND user_id = $2 AND reference_id = $3
+        AND notification_type = 'task_reminder' AND status = 'pending'`,
+    [actor.schoolId, actor.userId, String(taskId)]
+  );
+
   await recordDailyActivity(pool, actor, {
     type: "task_completed",
     description: `وظیفه «${result.rows[0].title}» تکمیل شد.`,
@@ -245,6 +286,13 @@ export async function cancelDailyTask(pool, actorInput, taskId) {
   if (!result.rows.length) {
     throw new Error("وظیفه قابل لغو پیدا نشد.");
   }
+
+  await pool.query(
+    `UPDATE bale_notifications SET status = 'cancelled'
+      WHERE school_id = $1 AND user_id = $2 AND reference_id = $3
+        AND notification_type = 'task_reminder' AND status = 'pending'`,
+    [actor.schoolId, actor.userId, String(taskId)]
+  );
 
   return result.rows[0];
 }
@@ -418,9 +466,9 @@ export async function getUserPreferences(pool, actorInput) {
   const result = await pool.query(
     `SELECT *
        FROM bale_user_preferences
-      WHERE school_id = $1 AND user_id = $2
+      WHERE school_id = $1 AND user_id = $2 AND role = $3
       LIMIT 1`,
-    [actor.schoolId, actor.userId]
+    [actor.schoolId, actor.userId, actor.role]
   );
 
   if (result.rows.length) return result.rows[0];
@@ -429,8 +477,8 @@ export async function getUserPreferences(pool, actorInput) {
     `INSERT INTO bale_user_preferences
       (school_id, user_id, role)
      VALUES ($1, $2, $3)
-     ON CONFLICT (school_id, user_id) DO UPDATE
-       SET role = EXCLUDED.role
+     ON CONFLICT (school_id, user_id, role) DO UPDATE
+       SET updated_at = NOW()
      RETURNING *`,
     [actor.schoolId, actor.userId, actor.role]
   );
@@ -480,7 +528,7 @@ export async function updateUserPreferences(pool, actorInput, data) {
             evening_time = $8,
             timezone = $9,
             updated_at = NOW()
-      WHERE school_id = $1 AND user_id = $2
+      WHERE school_id = $1 AND user_id = $2 AND role = $10
       RETURNING *`,
     [
       actor.schoolId,
@@ -491,7 +539,8 @@ export async function updateUserPreferences(pool, actorInput, data) {
       merged.morning_time,
       merged.reminder_time,
       merged.evening_time,
-      merged.timezone
+      merged.timezone,
+      actor.role
     ]
   );
 

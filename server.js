@@ -6,7 +6,11 @@ import "dotenv/config";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import { createBaleRouter } from "./bale-integration.js";
+import {
+  createBaleRouter,
+  sendBaleNotification,
+  resolveBaleChatId
+} from "./bale-integration.js";
 import {
   createDailyAssistantTables
 } from "./daily-assistant.js";
@@ -143,6 +147,35 @@ const initDB = async () => {
       if (!String(e.message).includes("already exists")) console.warn("⚠️ Unique constraint:", e.message);
     }
 
+    // ساخت جدول‌های دستیار روزانه پس از آماده‌شدن جداول اصلی
+    await createDailyAssistantTables(pool);
+
+    // جدول‌های اتصال یک‌بارمصرف حساب مدرسه به بله
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS bale_account_link_codes (
+        code_hash TEXT PRIMARY KEY,
+        school_id BIGINT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+        expires_at TIMESTAMPTZ NOT NULL,
+        consumed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_bale_link_codes_owner
+        ON bale_account_link_codes (school_id, user_id, role, expires_at);
+      CREATE TABLE IF NOT EXISTS bale_account_links (
+        id BIGSERIAL PRIMARY KEY,
+        school_id BIGINT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+        bale_user_id TEXT NOT NULL UNIQUE,
+        bale_chat_id TEXT NOT NULL,
+        linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (school_id, user_id, role)
+      );
+    `);
+
     console.log("✅ Tables & Migrations ready");
   } catch (e) {
     console.error("❌ Error in initDB:", e);
@@ -232,6 +265,85 @@ function authMiddleware(requiredRole) {
     next();
   };
 }
+
+// احراز هویت دستیار روزانه: فقط مدیر و معلم با اشتراک معتبر
+function dailyAssistantAuth(req, res, next) {
+  return authMiddleware()(req, res, () => {
+    if (req.user?.role === "admin") {
+      return checkAdminSubscription(req, res, next);
+    }
+
+    if (req.user?.role === "teacher") {
+      return checkTeacherSubscription(req, res, next);
+    }
+
+    return res.status(403).json({
+      success: false,
+      message: "دسترسی به دستیار روزانه فقط برای مدیر و معلم مجاز است."
+    });
+  });
+}
+
+// دریافت کد یک‌بارمصرف برای اتصال حساب به ربات بله
+app.post("/api/daily-assistant/bale-link-code", dailyAssistantAuth, async (req, res) => {
+  try {
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+
+    // سازگاری با توکن‌های قدیمی که هنوز schoolId داخل آن‌ها نیست.
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await pool.query(
+        "SELECT admin_id FROM teachers WHERE id = $1",
+        [userId]
+      );
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+
+    if (!schoolId || !["admin", "teacher"].includes(role)) {
+      return res.status(400).json({ success: false, message: "اطلاعات حساب برای اتصال کامل نیست." });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+
+    await pool.query(
+      `UPDATE bale_account_link_codes
+          SET consumed_at = NOW()
+        WHERE school_id = $1 AND user_id = $2 AND role = $3
+          AND consumed_at IS NULL`,
+      [schoolId, userId, role]
+    );
+
+    await pool.query(
+      `INSERT INTO bale_account_link_codes
+        (code_hash, school_id, user_id, role, expires_at)
+       VALUES ($1, $2, $3, $4, NOW() + INTERVAL '10 minutes')`,
+      [codeHash, schoolId, userId, role]
+    );
+
+    res.json({
+      success: true,
+      code,
+      expiresInSeconds: 600,
+      message: "این کد را تا ۱۰ دقیقه آینده در گفت‌وگوی خصوصی ربات بله ارسال کنید."
+    });
+  } catch (error) {
+    console.error("Bale link code error:", error);
+    res.status(500).json({ success: false, message: "ساخت کد اتصال انجام نشد." });
+  }
+});
+
+app.use("/api/daily-assistant", createDailyAssistantRouter({
+  pool,
+  authMiddleware: dailyAssistantAuth,
+  resolveActor: req => ({
+    userId: req.user.id,
+    schoolId: req.user.schoolId,
+    role: req.user.role
+  })
+}));
 
 async function verifyAccountPassword(table, id, password) {
   if (!["admins", "teachers"].includes(table)) return false;
@@ -336,7 +448,12 @@ app.post("/api/login/admin", async (req, res) => {
       baleLink: "https://ble.ir/madrse_man"
     });
   }
-  const token = signToken({ id: admin.id, role: "admin", username: admin.username });
+  const token = signToken({
+    id: admin.id,
+    schoolId: admin.id,
+    role: "admin",
+    username: admin.username
+  });
   res.json({
     ok: true, token,
     user: {
@@ -367,7 +484,12 @@ app.post("/api/login/teacher", async (req, res) => {
     (teacher.subscription_expires_at && new Date(teacher.subscription_expires_at) < new Date())) {
     return res.status(403).json({ ok: false, error: "SUBSCRIPTION_EXPIRED" });
   }
-  const token = signToken({ id: teacher.id, role: "teacher", username: teacher.username });
+  const token = signToken({
+    id: teacher.id,
+    schoolId: teacher.admin_id,
+    role: "teacher",
+    username: teacher.username
+  });
   res.json({
     ok: true, token,
     user: {
@@ -1025,8 +1147,58 @@ app.use((err, req, res, next) => {
   res.status(500).json({ ok: false, error: "خطای داخلی سرور" });
 });
 
+async function buildDailyDigest({ pool, userId, schoolId, role, type, date }) {
+  const tasksResult = await pool.query(
+    `SELECT title, status
+       FROM bale_daily_tasks
+      WHERE school_id = $1 AND user_id = $2 AND role = $3
+        AND due_date = $4::date AND status <> 'cancelled'
+      ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at`,
+    [schoolId, userId, role, date]
+  );
+
+  const activityResult = await pool.query(
+    `SELECT COUNT(*)::int AS count
+       FROM bale_daily_activity
+      WHERE school_id = $1 AND user_id = $2 AND role = $3
+        AND created_at::date = $4::date`,
+    [schoolId, userId, role, date]
+  );
+
+  const pending = tasksResult.rows.filter(task => task.status === "pending");
+  const completed = tasksResult.rows.filter(task => task.status === "completed");
+  const heading = {
+    morning: "☀️ خلاصه صبحگاهی",
+    reminder: "⏰ یادآوری کارهای امروز",
+    evening: "🌙 جمع‌بندی پایان روز"
+  }[type] || "📋 خلاصه روزانه";
+  const lines = [heading, `📅 تاریخ: ${date}`, ""];
+
+  if (pending.length) {
+    lines.push(`📝 کارهای باقی‌مانده: ${pending.length}`);
+    for (const task of pending.slice(0, 10)) lines.push(`• ${task.title}`);
+  } else {
+    lines.push("✅ کارِ درانتظاری برای امروز ثبت نشده است.");
+  }
+  if (completed.length) lines.push(`\n✔️ کارهای تکمیل‌شده: ${completed.length}`);
+  lines.push(`📌 فعالیت‌های ثبت‌شده امروز: ${activityResult.rows[0]?.count || 0}`);
+  if (tasksResult.rows.length > 10) lines.push(`\nو ${tasksResult.rows.length - 10} مورد دیگر...`);
+  return lines.join("\n");
+}
+
 initDB()
-  .then(() => app.listen(PORT, "0.0.0.0", () => console.log(`✅ Server is running on port ${PORT}`)))
+  .then(() => {
+    // فعال‌سازی ارسال اعلان‌ها و خلاصه‌های روزانه پس از آماده‌شدن دیتابیس
+    startDailyScheduler({
+      pool,
+      sendMessage: sendBaleNotification,
+      resolveBaleUserId: args => resolveBaleChatId(pool, args),
+      buildDigest: buildDailyDigest,
+      intervalMs: 60_000
+    });
+
+    app.listen(PORT, "0.0.0.0", () => console.log(`✅ Server is running on port ${PORT}`));
+  })
   .catch(err => {
     console.error("❌ Server startup failed:", err);
     process.exit(1);
