@@ -108,6 +108,44 @@ async function sendMessage(token, chatId, text, replyMarkup) {
   return baleRequest(token, "sendMessage", body);
 }
 
+/*
+ * ارسال پیام و تلاش برای سنجاق‌کردن آن
+ * اگر سنجاق‌کردن ناموفق باشد، ارسال پیام و روند اصلی متوقف نمی‌شود.
+ */
+async function sendAndPinMessage(token, chatId, text, replyMarkup) {
+  const sentMessage = await sendMessage(
+    token,
+    chatId,
+    text,
+    replyMarkup
+  );
+
+  try {
+    if (!sentMessage?.message_id) {
+      throw new Error("شناسه پیام ارسال‌شده دریافت نشد.");
+    }
+
+    await baleRequest(token, "pinChatMessage", {
+      chat_id: String(chatId),
+      message_id: normalizeMessageId(sentMessage.message_id),
+      disable_notification: true
+    });
+
+    console.log("Message pinned successfully:", {
+      chatId: String(chatId),
+      messageId: sentMessage.message_id
+    });
+  } catch (error) {
+    console.error("Pin message error:", {
+      chatId: String(chatId),
+      messageId: sentMessage?.message_id,
+      error: error.message
+    });
+  }
+
+  return sentMessage;
+}
+
 async function copyMessage(token, chatId, fromChatId, messageId) {
   return baleRequest(token, "copyMessage", {
     chat_id: chatId,
@@ -767,7 +805,8 @@ async function approveRequest(pool, token, config, requestId) {
     : "ثبت نشده";
 
   if (request.request_type === "buy") {
-    await sendMessage(
+    // ارسال پیام تأیید خرید و تلاش برای سنجاق‌کردن آن
+    await sendAndPinMessage(
       token,
       request.bale_user_id,
       `✅ خرید اشتراک تأیید شد.\n\n` +
@@ -790,7 +829,8 @@ async function approveRequest(pool, token, config, requestId) {
       ownerMenu()
     );
   } else {
-    await sendMessage(
+    // ارسال پیام تأیید تمدید و تلاش برای سنجاق‌کردن آن
+    await sendAndPinMessage(
       token,
       request.bale_user_id,
       `✅ تمدید اشتراک مدرسه ${admin.school_name} انجام شد.\n` +
