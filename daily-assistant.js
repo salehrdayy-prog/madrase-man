@@ -168,6 +168,22 @@ export async function createDailyTask(pool, actorInput, data) {
     throw new Error("نقش دریافت‌کننده یادآوری معتبر نیست.");
   }
 
+  // معلم فقط برای خودش وظیفه می‌سازد؛ مدیر می‌تواند برای معلمان همان مدرسه وظیفه تعیین کند.
+  if (actor.role === "teacher" && (targetUserId !== actor.userId || targetRole !== "teacher")) {
+    throw new Error("معلم فقط می‌تواند برای حساب خودش وظیفه ثبت کند.");
+  }
+  if (actor.role === "admin") {
+    if (targetRole === "admin") {
+      if (targetUserId !== actor.userId) throw new Error("مدیر فقط می‌تواند برای حساب خودش وظیفه ثبت کند.");
+    } else {
+      const target = await pool.query(
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        [targetUserId, actor.schoolId]
+      );
+      if (!target.rows.length) throw new Error("معلم انتخاب‌شده متعلق به این مدرسه نیست.");
+    }
+  }
+
   const result = await pool.query(
     `INSERT INTO bale_daily_tasks
       (school_id, user_id, role, title, description, due_date,
@@ -199,18 +215,22 @@ export async function createDailyTask(pool, actorInput, data) {
 export async function getDailyTasks(pool, actorInput, options = {}) {
   const actor = validateActor(actorInput);
   const date = options.date || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    throw new Error("تاریخ وظیفه معتبر نیست.");
+  }
 
   const result = await pool.query(
     `SELECT *
        FROM bale_daily_tasks
       WHERE school_id = $1
         AND user_id = $2
-        AND due_date = $3
+        AND role = $3
+        AND due_date = $4
         AND status <> 'cancelled'
       ORDER BY
         CASE status WHEN 'pending' THEN 0 ELSE 1 END,
         created_at DESC`,
-    [actor.schoolId, actor.userId, date]
+    [actor.schoolId, actor.userId, actor.role, date]
   );
 
   return result.rows;
@@ -225,8 +245,9 @@ export async function getTaskById(pool, actorInput, taskId) {
       WHERE id = $1
         AND school_id = $2
         AND user_id = $3
+        AND role = $4
       LIMIT 1`,
-    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId, actor.role]
   );
 
   return result.rows[0] || null;
@@ -243,9 +264,10 @@ export async function completeDailyTask(pool, actorInput, taskId) {
       WHERE id = $1
         AND school_id = $2
         AND user_id = $3
+        AND role = $4
         AND status = 'pending'
       RETURNING *`,
-    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId, actor.role]
   );
 
   if (!result.rows.length) {
@@ -254,9 +276,9 @@ export async function completeDailyTask(pool, actorInput, taskId) {
 
   await pool.query(
     `UPDATE bale_notifications SET status = 'cancelled'
-      WHERE school_id = $1 AND user_id = $2 AND reference_id = $3
+      WHERE school_id = $1 AND user_id = $2 AND role = $3 AND reference_id = $4
         AND notification_type = 'task_reminder' AND status = 'pending'`,
-    [actor.schoolId, actor.userId, String(taskId)]
+    [actor.schoolId, actor.userId, actor.role, String(taskId)]
   );
 
   await recordDailyActivity(pool, actor, {
@@ -278,9 +300,10 @@ export async function cancelDailyTask(pool, actorInput, taskId) {
       WHERE id = $1
         AND school_id = $2
         AND user_id = $3
+        AND role = $4
         AND status = 'pending'
       RETURNING *`,
-    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId, actor.role]
   );
 
   if (!result.rows.length) {
@@ -289,9 +312,9 @@ export async function cancelDailyTask(pool, actorInput, taskId) {
 
   await pool.query(
     `UPDATE bale_notifications SET status = 'cancelled'
-      WHERE school_id = $1 AND user_id = $2 AND reference_id = $3
+      WHERE school_id = $1 AND user_id = $2 AND role = $3 AND reference_id = $4
         AND notification_type = 'task_reminder' AND status = 'pending'`,
-    [actor.schoolId, actor.userId, String(taskId)]
+    [actor.schoolId, actor.userId, actor.role, String(taskId)]
   );
 
   return result.rows[0];
@@ -334,10 +357,11 @@ export async function getDailyActivity(pool, actorInput, options = {}) {
        FROM bale_daily_activity
       WHERE school_id = $1
         AND user_id = $2
+        AND role = $3
         AND created_at >= CURRENT_DATE
       ORDER BY created_at DESC
-      LIMIT $3`,
-    [actor.schoolId, actor.userId, limit]
+      LIMIT $4`,
+    [actor.schoolId, actor.userId, actor.role, limit]
   );
 
   return result.rows;
@@ -352,6 +376,20 @@ export async function createNotification(pool, actorInput, data) {
     throw new Error("عنوان و متن اعلان الزامی است.");
   }
 
+  const targetUserId = String(data?.userId || actor.userId);
+  const targetRole = normalizeRole(data?.role || actor.role);
+  if (!VALID_ROLES.includes(targetRole)) throw new Error("نقش دریافت‌کننده اعلان معتبر نیست.");
+  if (actor.role === "teacher" && (targetRole !== "teacher" || targetUserId !== actor.userId)) {
+    throw new Error("معلم فقط می‌تواند برای حساب خودش اعلان ثبت کند.");
+  }
+  if (actor.role === "admin") {
+    if (targetRole === "admin" && targetUserId !== actor.userId) throw new Error("گیرنده اعلان معتبر نیست.");
+    if (targetRole === "teacher") {
+      const target = await pool.query("SELECT id FROM teachers WHERE id=$1 AND admin_id=$2", [targetUserId, actor.schoolId]);
+      if (!target.rows.length) throw new Error("معلم انتخاب‌شده متعلق به این مدرسه نیست.");
+    }
+  }
+
   const result = await pool.query(
     `INSERT INTO bale_notifications
       (school_id, user_id, role, title, message,
@@ -360,8 +398,8 @@ export async function createNotification(pool, actorInput, data) {
      RETURNING *`,
     [
       actor.schoolId,
-      String(data?.userId || actor.userId),
-      data?.role || actor.role,
+      targetUserId,
+      targetRole,
       title,
       message,
       cleanText(data?.type || "general", 80),
@@ -381,10 +419,11 @@ export async function getNotifications(pool, actorInput, options = {}) {
        FROM bale_notifications
       WHERE school_id = $1
         AND user_id = $2
+        AND role = $3
         AND status = 'sent'
       ORDER BY created_at DESC
-      LIMIT $3`,
-    [actor.schoolId, actor.userId, limit]
+      LIMIT $4`,
+    [actor.schoolId, actor.userId, actor.role, limit]
   );
 
   return result.rows;
@@ -399,12 +438,14 @@ export async function markNotificationRead(pool, actorInput, notificationId) {
       WHERE id = $1
         AND school_id = $2
         AND user_id = $3
+        AND role = $4
         AND status = 'sent'
       RETURNING *`,
     [
       positiveInteger(notificationId, "شناسه اعلان"),
       actor.schoolId,
-      actor.userId
+      actor.userId,
+      actor.role
     ]
   );
 
@@ -427,8 +468,9 @@ export async function getDailyDashboard(pool, actorInput) {
        FROM bale_daily_tasks
        WHERE school_id = $1
          AND user_id = $2
+         AND role = $3
          AND due_date = CURRENT_DATE`,
-      [actor.schoolId, actor.userId]
+      [actor.schoolId, actor.userId, actor.role]
     ),
 
     pool.query(
@@ -436,8 +478,9 @@ export async function getDailyDashboard(pool, actorInput) {
        FROM bale_daily_activity
        WHERE school_id = $1
          AND user_id = $2
+         AND role = $3
          AND created_at >= CURRENT_DATE`,
-      [actor.schoolId, actor.userId]
+      [actor.schoolId, actor.userId, actor.role]
     ),
 
     pool.query(
@@ -445,9 +488,10 @@ export async function getDailyDashboard(pool, actorInput) {
        FROM bale_notifications
        WHERE school_id = $1
          AND user_id = $2
+         AND role = $3
          AND status = 'sent'
          AND read_at IS NULL`,
-      [actor.schoolId, actor.userId]
+      [actor.schoolId, actor.userId, actor.role]
     )
   ]);
 
@@ -504,14 +548,18 @@ export async function updateUserPreferences(pool, actorInput, data) {
 
   for (const key of ["morning_time", "reminder_time", "evening_time"]) {
     if (typeof data?.[key] === "string" &&
-        /^\d{2}:\d{2}$/.test(data[key])) {
+        /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(data[key])) {
       values[key] = data[key];
     }
   }
 
-  if (typeof data?.timezone === "string" &&
-      /^[A-Za-z_]+\/[A-Za-z_+-]+$/.test(data.timezone)) {
-    values.timezone = data.timezone;
+  if (typeof data?.timezone === "string" && data.timezone.trim()) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: data.timezone }).format();
+      values.timezone = data.timezone;
+    } catch {
+      throw new Error("منطقه زمانی انتخاب‌شده معتبر نیست.");
+    }
   }
 
   const current = await getUserPreferences(pool, actor);

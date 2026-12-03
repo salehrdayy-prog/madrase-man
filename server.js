@@ -22,6 +22,12 @@ import {
 import {
   startDailyScheduler
 } from "./daily-scheduler.js";
+import {
+  createDailyAssistantExtendedTables,
+  createDailyAssistantExtendedRouter,
+  queueMissingAttendanceReminders,
+  queueCalendarEventReminders
+} from "./daily-assistant-extended.js";
 
 const { Pool } = pg;
 const app = express();
@@ -149,6 +155,7 @@ const initDB = async () => {
 
     // ساخت جدول‌های دستیار روزانه پس از آماده‌شدن جداول اصلی
     await createDailyAssistantTables(pool);
+    await createDailyAssistantExtendedTables(pool);
 
     // جدول‌های اتصال یک‌بارمصرف حساب مدرسه به بله
     await pool.query(`
@@ -268,7 +275,20 @@ function authMiddleware(requiredRole) {
 
 // احراز هویت دستیار روزانه: فقط مدیر و معلم با اشتراک معتبر
 function dailyAssistantAuth(req, res, next) {
-  return authMiddleware()(req, res, () => {
+  return authMiddleware()(req, res, async () => {
+    try {
+      // تکمیل schoolId برای توکن‌های قدیمی صادرشده پیش از افزودن این فیلد
+      if (!req.user.schoolId && req.user.role === "admin") {
+        req.user.schoolId = String(req.user.id);
+      } else if (!req.user.schoolId && req.user.role === "teacher") {
+        const school = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [req.user.id]);
+        if (school.rows[0]?.admin_id) req.user.schoolId = String(school.rows[0].admin_id);
+      }
+    } catch (error) {
+      console.error("Daily assistant school lookup error:", error);
+      return res.status(500).json({ success: false, message: "بررسی مدرسه کاربر انجام نشد." });
+    }
+
     if (req.user?.role === "admin") {
       return checkAdminSubscription(req, res, next);
     }
@@ -336,6 +356,16 @@ app.post("/api/daily-assistant/bale-link-code", dailyAssistantAuth, async (req, 
 });
 
 app.use("/api/daily-assistant", createDailyAssistantRouter({
+  pool,
+  authMiddleware: dailyAssistantAuth,
+  resolveActor: req => ({
+    userId: req.user.id,
+    schoolId: req.user.schoolId,
+    role: req.user.role
+  })
+}));
+
+app.use("/api/daily-assistant", createDailyAssistantExtendedRouter({
   pool,
   authMiddleware: dailyAssistantAuth,
   resolveActor: req => ({
@@ -1147,7 +1177,7 @@ app.use((err, req, res, next) => {
   res.status(500).json({ ok: false, error: "خطای داخلی سرور" });
 });
 
-async function buildDailyDigest({ pool, userId, schoolId, role, type, date }) {
+async function buildDailyDigest({ pool, userId, schoolId, role, type, date, timezone }) {
   const tasksResult = await pool.query(
     `SELECT title, status
        FROM bale_daily_tasks
@@ -1165,6 +1195,37 @@ async function buildDailyDigest({ pool, userId, schoolId, role, type, date }) {
     [schoolId, userId, role, date]
   );
 
+  const scheduleResult = await pool.query(
+    `SELECT s.starts_at,s.ends_at,s.title,s.subject,s.room,c.name AS class_name
+       FROM bale_class_schedules s JOIN classes c ON c.id=s.class_id
+      WHERE s.school_id=$1 AND s.weekday=EXTRACT(DOW FROM $2::date)::int
+        AND ($3='admin' OR s.teacher_id=$4)
+      ORDER BY s.starts_at`,
+    [schoolId, date, role, userId]
+  );
+
+  const calendarResult = await pool.query(
+    `SELECT title,event_type,starts_at,all_day
+       FROM bale_school_calendar
+      WHERE school_id=$1 AND (starts_at AT TIME ZONE $5)::date=$2::date
+        AND ($3='admin' OR visibility IN ('school','staff') OR
+             (visibility='class' AND class_id IN (SELECT id FROM classes WHERE teacher_id=$4)))
+      ORDER BY starts_at`,
+    [schoolId, date, role, userId, timezone || "Asia/Tehran"]
+  );
+
+  const attendanceResult = role === "teacher"
+    ? await pool.query(
+        `SELECT c.name,
+           (SELECT COUNT(*) FROM students s WHERE s.class_id=c.id) AS students_count,
+           (SELECT COUNT(*) FROM attendance a WHERE a.class_id=c.id AND a.date=$2) AS attendance_count
+         FROM classes c WHERE c.teacher_id=$1 ORDER BY c.name`, [userId, date])
+    : await pool.query(
+        `SELECT c.name,t.username AS teacher_name,
+           (SELECT COUNT(*) FROM students s WHERE s.class_id=c.id) AS students_count,
+           (SELECT COUNT(*) FROM attendance a WHERE a.class_id=c.id AND a.date=$2) AS attendance_count
+         FROM classes c JOIN teachers t ON t.id=c.teacher_id WHERE t.admin_id=$1 ORDER BY c.name`, [schoolId, date]);
+
   const pending = tasksResult.rows.filter(task => task.status === "pending");
   const completed = tasksResult.rows.filter(task => task.status === "completed");
   const heading = {
@@ -1181,7 +1242,28 @@ async function buildDailyDigest({ pool, userId, schoolId, role, type, date }) {
     lines.push("✅ کارِ درانتظاری برای امروز ثبت نشده است.");
   }
   if (completed.length) lines.push(`\n✔️ کارهای تکمیل‌شده: ${completed.length}`);
-  lines.push(`📌 فعالیت‌های ثبت‌شده امروز: ${activityResult.rows[0]?.count || 0}`);
+
+  lines.push("\n🗓 برنامه کلاس‌های امروز:");
+  if (scheduleResult.rows.length) {
+    for (const item of scheduleResult.rows.slice(0, 8)) {
+      const start = String(item.starts_at).slice(0, 5);
+      const end = String(item.ends_at).slice(0, 5);
+      lines.push(`• ${start} تا ${end} | ${item.class_name} | ${item.subject || item.title}${item.room ? ` | ${item.room}` : ""}`);
+    }
+  } else lines.push("• برنامه‌ای برای امروز ثبت نشده است.");
+
+  if (calendarResult.rows.length) {
+    lines.push("\n📅 رویدادهای امروز:");
+    for (const event of calendarResult.rows.slice(0, 6)) lines.push(`• ${event.all_day ? "تمام‌روز" : new Date(event.starts_at).toLocaleTimeString("fa-IR", { timeZone: timezone || "Asia/Tehran", hour: "2-digit", minute: "2-digit" })} | ${event.title}`);
+  }
+
+  const incompleteClasses = attendanceResult.rows.filter(item => Number(item.attendance_count) < Number(item.students_count));
+  if (incompleteClasses.length) {
+    lines.push(`\n📋 کلاس‌های دارای حضور و غیاب ناقص: ${incompleteClasses.length}`);
+    for (const item of incompleteClasses.slice(0, 8)) lines.push(`• ${item.name}${item.teacher_name ? ` (معلم: ${item.teacher_name})` : ""} — ${item.attendance_count}/${item.students_count}`);
+  } else lines.push("\n✅ حضور و غیاب کلاس‌ها کامل است.");
+
+  lines.push(`\n📌 فعالیت‌های ثبت‌شده امروز: ${activityResult.rows[0]?.count || 0}`);
   if (tasksResult.rows.length > 10) lines.push(`\nو ${tasksResult.rows.length - 10} مورد دیگر...`);
   return lines.join("\n");
 }
@@ -1194,6 +1276,10 @@ initDB()
       sendMessage: sendBaleNotification,
       resolveBaleUserId: args => resolveBaleChatId(pool, args),
       buildDigest: buildDailyDigest,
+      runMaintenance: async () => {
+        await queueMissingAttendanceReminders(pool);
+        await queueCalendarEventReminders(pool);
+      },
       intervalMs: 60_000
     });
 

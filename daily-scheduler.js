@@ -44,7 +44,7 @@ function logError(label, error) {
  * async ({ userId, schoolId, role }) => baleChatId | null
  *
  * buildDigest:
- * async ({ pool, userId, schoolId, role, type, date }) => messageText
+ * async ({ pool, userId, schoolId, role, type, date, timezone }) => messageText
  */
 
 export function startDailyScheduler({
@@ -52,6 +52,7 @@ export function startDailyScheduler({
   sendMessage,
   resolveBaleUserId,
   buildDigest,
+  runMaintenance = async () => {},
   intervalMs = 60_000
 }) {
   if (!pool) throw new Error("pool برای زمان‌بند الزامی است.");
@@ -82,13 +83,14 @@ export function startDailyScheduler({
     // اعلان با قفل ردیفی claim می‌شود؛ وضعیت sent فقط بعد از ارسال موفق ثبت می‌شود.
     const claimed = await pool.query(`
       WITH due AS (
-        SELECT id
-          FROM bale_notifications
-         WHERE status = 'pending'
-           AND scheduled_at IS NOT NULL
-           AND scheduled_at <= NOW()
-         ORDER BY scheduled_at ASC
-         FOR UPDATE SKIP LOCKED
+        SELECT n.id
+          FROM bale_notifications n
+          JOIN bale_account_links l
+            ON l.school_id=n.school_id AND l.user_id=n.user_id AND l.role=n.role
+         WHERE n.status = 'pending'
+           AND (n.scheduled_at IS NULL OR n.scheduled_at <= NOW())
+         ORDER BY COALESCE(n.scheduled_at,NOW()) ASC
+         FOR UPDATE OF n SKIP LOCKED
          LIMIT 50
       )
       UPDATE bale_notifications n
@@ -192,7 +194,8 @@ export function startDailyScheduler({
         schoolId: user.school_id,
         role: user.role,
         type,
-        date: local.date
+        date: local.date,
+        timezone
       });
 
       if (message) {
@@ -212,10 +215,14 @@ export function startDailyScheduler({
 
   async function sendDailyDigests() {
     const result = await pool.query(`
-      SELECT school_id, user_id, role,
-             morning_enabled, reminder_enabled, evening_enabled,
-             morning_time, reminder_time, evening_time, timezone
-      FROM bale_user_preferences
+      SELECT p.school_id, p.user_id, p.role,
+             p.morning_enabled, p.reminder_enabled, p.evening_enabled,
+             p.morning_time, p.reminder_time, p.evening_time, p.timezone
+      FROM bale_user_preferences p
+      WHERE EXISTS (
+        SELECT 1 FROM bale_account_links l
+         WHERE l.school_id=p.school_id AND l.user_id=p.user_id AND l.role=p.role
+      )
     `);
 
     for (const user of result.rows) {
@@ -237,6 +244,11 @@ export function startDailyScheduler({
     running = true;
 
     try {
+      try {
+        await runMaintenance();
+      } catch (error) {
+        logError("وظایف نگهداری زمان‌بند", error);
+      }
       await sendDueNotifications();
       await sendDailyDigests();
     } catch (error) {

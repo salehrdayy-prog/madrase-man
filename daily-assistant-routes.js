@@ -120,7 +120,9 @@ export function createDailyAssistantRouter({
         title: req.body?.title,
         description: req.body?.description,
         dueDate: req.body?.dueDate,
-        reminderAt: req.body?.reminderAt
+        reminderAt: req.body?.reminderAt,
+        userId: req.body?.userId,
+        role: req.body?.role
       }
     );
 
