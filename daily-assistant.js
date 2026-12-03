@@ -1,0 +1,544 @@
+
+// daily-assistant.js
+// هسته دستیار روزانه سامانه مدیریت مدرسه
+// Node.js ES Modules + PostgreSQL
+
+const VALID_ROLES = ["admin", "teacher"];
+
+function normalizeRole(role) {
+  return String(role || "").toLowerCase().trim();
+}
+
+function validateActor(actor) {
+  const role = normalizeRole(actor?.role);
+
+  if (!VALID_ROLES.includes(role)) {
+    throw new Error("دسترسی فقط برای مدیر و معلم مجاز است.");
+  }
+
+  if (!actor?.userId || !actor?.schoolId) {
+    throw new Error("شناسه کاربر یا مدرسه معتبر نیست.");
+  }
+
+  return {
+    userId: String(actor.userId),
+    schoolId: String(actor.schoolId),
+    role
+  };
+}
+
+function positiveInteger(value, name = "شناسه") {
+  const number = Number(value);
+
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new Error(`${name} معتبر نیست.`);
+  }
+
+  return number;
+}
+
+function cleanText(value, maxLength = 1000) {
+  return String(value || "").trim().slice(0, maxLength);
+}
+
+export async function createDailyAssistantTables(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS bale_daily_tasks (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      due_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      reminder_at TIMESTAMPTZ,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'completed', 'cancelled')),
+      created_by TEXT NOT NULL,
+      completed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_tasks_user_date
+      ON bale_daily_tasks (school_id, user_id, due_date);
+
+    CREATE INDEX IF NOT EXISTS idx_daily_tasks_status
+      ON bale_daily_tasks (school_id, status);
+
+    CREATE TABLE IF NOT EXISTS bale_daily_activity (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      activity_type TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      reference_id TEXT,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_activity_user_date
+      ON bale_daily_activity (school_id, user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS bale_notifications (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      notification_type TEXT DEFAULT 'general',
+      scheduled_at TIMESTAMPTZ,
+      sent_at TIMESTAMPTZ,
+      read_at TIMESTAMPTZ,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sent', 'failed', 'cancelled')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_notifications_user
+      ON bale_notifications (school_id, user_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_daily_notifications_due
+      ON bale_notifications (status, scheduled_at);
+
+    CREATE TABLE IF NOT EXISTS bale_user_preferences (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
+      morning_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      reminder_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      evening_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      morning_time TIME NOT NULL DEFAULT '07:00',
+      reminder_time TIME NOT NULL DEFAULT '10:00',
+      evening_time TIME NOT NULL DEFAULT '14:00',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Tehran',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (school_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS bale_daily_digest_log (
+      id BIGSERIAL PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      digest_date DATE NOT NULL,
+      digest_type TEXT NOT NULL,
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (school_id, user_id, digest_date, digest_type)
+    );
+  `);
+}
+
+export async function createDailyTask(pool, actorInput, data) {
+  const actor = validateActor(actorInput);
+  const title = cleanText(data?.title, 180);
+  const description = cleanText(data?.description, 2000);
+  const dueDate = data?.dueDate || new Date().toISOString().slice(0, 10);
+
+  if (!title) {
+    throw new Error("عنوان وظیفه الزامی است.");
+  }
+
+  const result = await pool.query(
+    `INSERT INTO bale_daily_tasks
+      (school_id, user_id, role, title, description, due_date,
+       reminder_at, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [
+      actor.schoolId,
+      String(data?.userId || actor.userId),
+      data?.role || actor.role,
+      title,
+      description,
+      dueDate,
+      data?.reminderAt || null,
+      actor.userId
+    ]
+  );
+
+  return result.rows[0];
+}
+
+export async function getDailyTasks(pool, actorInput, options = {}) {
+  const actor = validateActor(actorInput);
+  const date = options.date || new Date().toISOString().slice(0, 10);
+
+  const result = await pool.query(
+    `SELECT *
+       FROM bale_daily_tasks
+      WHERE school_id = $1
+        AND user_id = $2
+        AND due_date = $3
+        AND status <> 'cancelled'
+      ORDER BY
+        CASE status WHEN 'pending' THEN 0 ELSE 1 END,
+        created_at DESC`,
+    [actor.schoolId, actor.userId, date]
+  );
+
+  return result.rows;
+}
+
+export async function getTaskById(pool, actorInput, taskId) {
+  const actor = validateActor(actorInput);
+
+  const result = await pool.query(
+    `SELECT *
+       FROM bale_daily_tasks
+      WHERE id = $1
+        AND school_id = $2
+        AND user_id = $3
+      LIMIT 1`,
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+  );
+
+  return result.rows[0] || null;
+}
+
+export async function completeDailyTask(pool, actorInput, taskId) {
+  const actor = validateActor(actorInput);
+
+  const result = await pool.query(
+    `UPDATE bale_daily_tasks
+        SET status = 'completed',
+            completed_at = NOW(),
+            updated_at = NOW()
+      WHERE id = $1
+        AND school_id = $2
+        AND user_id = $3
+        AND status = 'pending'
+      RETURNING *`,
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+  );
+
+  if (!result.rows.length) {
+    throw new Error("وظیفه پیدا نشد یا قبلاً تکمیل شده است.");
+  }
+
+  await recordDailyActivity(pool, actor, {
+    type: "task_completed",
+    description: `وظیفه «${result.rows[0].title}» تکمیل شد.`,
+    referenceId: String(taskId)
+  });
+
+  return result.rows[0];
+}
+
+export async function cancelDailyTask(pool, actorInput, taskId) {
+  const actor = validateActor(actorInput);
+
+  const result = await pool.query(
+    `UPDATE bale_daily_tasks
+        SET status = 'cancelled',
+            updated_at = NOW()
+      WHERE id = $1
+        AND school_id = $2
+        AND user_id = $3
+        AND status = 'pending'
+      RETURNING *`,
+    [positiveInteger(taskId, "شناسه وظیفه"), actor.schoolId, actor.userId]
+  );
+
+  if (!result.rows.length) {
+    throw new Error("وظیفه قابل لغو پیدا نشد.");
+  }
+
+  return result.rows[0];
+}
+
+export async function recordDailyActivity(pool, actorInput, data) {
+  const actor = validateActor(actorInput);
+  const type = cleanText(data?.type, 80);
+
+  if (!type) {
+    throw new Error("نوع فعالیت مشخص نشده است.");
+  }
+
+  const result = await pool.query(
+    `INSERT INTO bale_daily_activity
+      (school_id, user_id, role, activity_type,
+       description, reference_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+     RETURNING *`,
+    [
+      actor.schoolId,
+      actor.userId,
+      actor.role,
+      type,
+      cleanText(data?.description, 1000),
+      data?.referenceId || null,
+      JSON.stringify(data?.metadata || {})
+    ]
+  );
+
+  return result.rows[0];
+}
+
+export async function getDailyActivity(pool, actorInput, options = {}) {
+  const actor = validateActor(actorInput);
+  const limit = Math.min(Math.max(Number(options.limit) || 30, 1), 100);
+
+  const result = await pool.query(
+    `SELECT *
+       FROM bale_daily_activity
+      WHERE school_id = $1
+        AND user_id = $2
+        AND created_at >= CURRENT_DATE
+      ORDER BY created_at DESC
+      LIMIT $3`,
+    [actor.schoolId, actor.userId, limit]
+  );
+
+  return result.rows;
+}
+
+export async function createNotification(pool, actorInput, data) {
+  const actor = validateActor(actorInput);
+  const title = cleanText(data?.title, 180);
+  const message = cleanText(data?.message, 3000);
+
+  if (!title || !message) {
+    throw new Error("عنوان و متن اعلان الزامی است.");
+  }
+
+  const result = await pool.query(
+    `INSERT INTO bale_notifications
+      (school_id, user_id, role, title, message,
+       notification_type, scheduled_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING *`,
+    [
+      actor.schoolId,
+      String(data?.userId || actor.userId),
+      data?.role || actor.role,
+      title,
+      message,
+      cleanText(data?.type || "general", 80),
+      data?.scheduledAt || null
+    ]
+  );
+
+  return result.rows[0];
+}
+
+export async function getNotifications(pool, actorInput, options = {}) {
+  const actor = validateActor(actorInput);
+  const limit = Math.min(Math.max(Number(options.limit) || 30, 1), 100);
+
+  const result = await pool.query(
+    `SELECT *
+       FROM bale_notifications
+      WHERE school_id = $1
+        AND user_id = $2
+        AND status = 'sent'
+      ORDER BY created_at DESC
+      LIMIT $3`,
+    [actor.schoolId, actor.userId, limit]
+  );
+
+  return result.rows;
+}
+
+export async function markNotificationRead(pool, actorInput, notificationId) {
+  const actor = validateActor(actorInput);
+
+  const result = await pool.query(
+    `UPDATE bale_notifications
+        SET read_at = COALESCE(read_at, NOW())
+      WHERE id = $1
+        AND school_id = $2
+        AND user_id = $3
+        AND status = 'sent'
+      RETURNING *`,
+    [
+      positiveInteger(notificationId, "شناسه اعلان"),
+      actor.schoolId,
+      actor.userId
+    ]
+  );
+
+  if (!result.rows.length) {
+    throw new Error("اعلان پیدا نشد.");
+  }
+
+  return result.rows[0];
+}
+
+export async function getDailyDashboard(pool, actorInput) {
+  const actor = validateActor(actorInput);
+
+  const [tasks, activities, notifications] = await Promise.all([
+    pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+         COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+         COUNT(*)::int AS total
+       FROM bale_daily_tasks
+       WHERE school_id = $1
+         AND user_id = $2
+         AND due_date = CURRENT_DATE`,
+      [actor.schoolId, actor.userId]
+    ),
+
+    pool.query(
+      `SELECT COUNT(*)::int AS total
+       FROM bale_daily_activity
+       WHERE school_id = $1
+         AND user_id = $2
+         AND created_at >= CURRENT_DATE`,
+      [actor.schoolId, actor.userId]
+    ),
+
+    pool.query(
+      `SELECT COUNT(*)::int AS unread
+       FROM bale_notifications
+       WHERE school_id = $1
+         AND user_id = $2
+         AND status = 'sent'
+         AND read_at IS NULL`,
+      [actor.schoolId, actor.userId]
+    )
+  ]);
+
+  return {
+    role: actor.role,
+    date: new Date().toISOString().slice(0, 10),
+    tasks: tasks.rows[0],
+    activities: activities.rows[0],
+    notifications: notifications.rows[0]
+  };
+}
+
+export async function getUserPreferences(pool, actorInput) {
+  const actor = validateActor(actorInput);
+
+  const result = await pool.query(
+    `SELECT *
+       FROM bale_user_preferences
+      WHERE school_id = $1 AND user_id = $2
+      LIMIT 1`,
+    [actor.schoolId, actor.userId]
+  );
+
+  if (result.rows.length) return result.rows[0];
+
+  const inserted = await pool.query(
+    `INSERT INTO bale_user_preferences
+      (school_id, user_id, role)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (school_id, user_id) DO UPDATE
+       SET role = EXCLUDED.role
+     RETURNING *`,
+    [actor.schoolId, actor.userId, actor.role]
+  );
+
+  return inserted.rows[0];
+}
+
+export async function updateUserPreferences(pool, actorInput, data) {
+  const actor = validateActor(actorInput);
+
+  const allowed = [
+    "morning_enabled",
+    "reminder_enabled",
+    "evening_enabled"
+  ];
+
+  const values = {};
+  for (const key of allowed) {
+    if (typeof data?.[key] === "boolean") {
+      values[key] = data[key];
+    }
+  }
+
+  for (const key of ["morning_time", "reminder_time", "evening_time"]) {
+    if (typeof data?.[key] === "string" &&
+        /^\d{2}:\d{2}$/.test(data[key])) {
+      values[key] = data[key];
+    }
+  }
+
+  if (typeof data?.timezone === "string" &&
+      /^[A-Za-z_]+\/[A-Za-z_+-]+$/.test(data.timezone)) {
+    values.timezone = data.timezone;
+  }
+
+  const current = await getUserPreferences(pool, actor);
+
+  const merged = { ...current, ...values };
+
+  const result = await pool.query(
+    `UPDATE bale_user_preferences
+        SET morning_enabled = $3,
+            reminder_enabled = $4,
+            evening_enabled = $5,
+            morning_time = $6,
+            reminder_time = $7,
+            evening_time = $8,
+            timezone = $9,
+            updated_at = NOW()
+      WHERE school_id = $1 AND user_id = $2
+      RETURNING *`,
+    [
+      actor.schoolId,
+      actor.userId,
+      merged.morning_enabled,
+      merged.reminder_enabled,
+      merged.evening_enabled,
+      merged.morning_time,
+      merged.reminder_time,
+      merged.evening_time,
+      merged.timezone
+    ]
+  );
+
+  return result.rows[0];
+}
+
+export async function getSchoolDailySummary(pool, actorInput) {
+  const actor = validateActor(actorInput);
+
+  if (actor.role !== "admin") {
+    throw new Error("این گزارش فقط برای مدیر مدرسه قابل مشاهده است.");
+  }
+
+  const [tasks, activities, notifications] = await Promise.all([
+    pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+         COUNT(*) FILTER (WHERE status = 'completed')::int AS completed
+       FROM bale_daily_tasks
+       WHERE school_id = $1 AND due_date = CURRENT_DATE`,
+      [actor.schoolId]
+    ),
+
+    pool.query(
+      `SELECT role, activity_type, COUNT(*)::int AS total
+       FROM bale_daily_activity
+       WHERE school_id = $1
+         AND created_at >= CURRENT_DATE
+       GROUP BY role, activity_type
+       ORDER BY role, activity_type`,
+      [actor.schoolId]
+    ),
+
+    pool.query(
+      `SELECT COUNT(*)::int AS unread
+       FROM bale_notifications
+       WHERE school_id = $1
+         AND status = 'sent'
+         AND read_at IS NULL`,
+      [actor.schoolId]
+    )
+  ]);
+
+  return {
+    date: new Date().toISOString().slice(0, 10),
+    tasks: tasks.rows[0],
+    activities: activities.rows,
+    unreadNotifications: notifications.rows[0].unread
+  };
+}
