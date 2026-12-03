@@ -7,6 +7,17 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { createBaleRouter } from "./bale-integration.js";
+import {
+  createDailyAssistantTables
+} from "./daily-assistant.js";
+
+import {
+  createDailyAssistantRouter
+} from "./daily-assistant-routes.js";
+
+import {
+  startDailyScheduler
+} from "./daily-scheduler.js";
 
 const { Pool } = pg;
 const app = express();
