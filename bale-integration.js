@@ -39,15 +39,30 @@ function getConfig() {
     reportChannelId: process.env.BALE_REPORT_CHANNEL_ID || ""
   };
 
-  if (!config.token) throw new Error("BALE_BOT_TOKEN تنظیم نشده است.");
+  if (!config.token) {
+    throw new Error("BALE_BOT_TOKEN تنظیم نشده است.");
+  }
 
   if (!config.webhookSecret || config.webhookSecret.length < 32) {
     throw new Error("BALE_WEBHOOK_SECRET باید حداقل ۳۲ کاراکتر باشد.");
   }
 
-  if (!config.ownerId) throw new Error("BALE_OWNER_ID تنظیم نشده است.");
+  if (!config.ownerId) {
+    throw new Error("BALE_OWNER_ID تنظیم نشده است.");
+  }
 
   return config;
+}
+
+// تبدیل شناسه پیام به عدد صحیح معتبر
+function normalizeMessageId(messageId) {
+  const id = Number(messageId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error(`شناسه پیام نامعتبر است: ${messageId}`);
+  }
+
+  return id;
 }
 
 async function baleRequest(token, method, body = {}) {
@@ -55,7 +70,9 @@ async function baleRequest(token, method, body = {}) {
     `https://tapi.bale.ai/bot${token}/${method}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify(body)
     }
   );
@@ -63,6 +80,13 @@ async function baleRequest(token, method, body = {}) {
   const data = await response.json().catch(() => null);
 
   if (!response.ok || !data?.ok) {
+    console.error("Bale API request failed:", {
+      method,
+      payload: body,
+      status: response.status,
+      response: data
+    });
+
     throw new Error(
       data?.description || `Bale API error: ${response.status}`
     );
@@ -77,7 +101,9 @@ async function sendMessage(token, chatId, text, replyMarkup) {
     text
   };
 
-  if (replyMarkup) body.reply_markup = replyMarkup;
+  if (replyMarkup) {
+    body.reply_markup = replyMarkup;
+  }
 
   return baleRequest(token, "sendMessage", body);
 }
@@ -86,25 +112,36 @@ async function copyMessage(token, chatId, fromChatId, messageId) {
   return baleRequest(token, "copyMessage", {
     chat_id: chatId,
     from_chat_id: fromChatId,
-    message_id: messageId
+    message_id: normalizeMessageId(messageId)
   });
 }
 
 async function forwardMessage(token, chatId, fromChatId, messageId) {
-  return baleRequest(token, "forwardMessage", {
+  const payload = {
     chat_id: chatId,
     from_chat_id: fromChatId,
-    message_id: messageId
-  });
+    message_id: normalizeMessageId(messageId)
+  };
+
+  console.log("Bale forwardMessage payload:", payload);
+
+  return baleRequest(token, "forwardMessage", payload);
 }
 
 // کیبورد معمولی مدیر
 function mainMenu() {
   return {
     keyboard: [
-      [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }],
-      [{ text: BUTTONS.HELP }],
-      [{ text: BUTTONS.CANCEL }]
+      [
+        { text: BUTTONS.BUY },
+        { text: BUTTONS.RENEW }
+      ],
+      [
+        { text: BUTTONS.HELP }
+      ],
+      [
+        { text: BUTTONS.CANCEL }
+      ]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -115,23 +152,44 @@ function mainMenu() {
 function ownerMenu() {
   return {
     keyboard: [
-      [{ text: BUTTONS.SCHOOLS }, { text: BUTTONS.USERS }],
-      [{ text: BUTTONS.PAYMENTS }, { text: BUTTONS.RENEWALS }],
-      [{ text: BUTTONS.MANAGER_PANEL }],
-      [{ text: BUTTONS.BROADCAST }, { text: BUTTONS.SETTINGS }],
-      [{ text: BUTTONS.TEST_CHANNEL }]
+      [
+        { text: BUTTONS.SCHOOLS },
+        { text: BUTTONS.USERS }
+      ],
+      [
+        { text: BUTTONS.PAYMENTS },
+        { text: BUTTONS.RENEWALS }
+      ],
+      [
+        { text: BUTTONS.MANAGER_PANEL }
+      ],
+      [
+        { text: BUTTONS.BROADCAST },
+        { text: BUTTONS.SETTINGS }
+      ],
+      [
+        { text: BUTTONS.TEST_CHANNEL }
+      ]
     ],
     resize_keyboard: true,
     is_persistent: true
   };
 }
 
+// کیبورد آزمایشی مدیر
 function managerTestMenu() {
   return {
     keyboard: [
-      [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }],
-      [{ text: BUTTONS.HELP }],
-      [{ text: BUTTONS.BACK }]
+      [
+        { text: BUTTONS.BUY },
+        { text: BUTTONS.RENEW }
+      ],
+      [
+        { text: BUTTONS.HELP }
+      ],
+      [
+        { text: BUTTONS.BACK }
+      ]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -197,9 +255,10 @@ async function setState(pool, userId, state, data = {}) {
     `INSERT INTO bale_bot_states(user_id, state, data, updated_at)
      VALUES($1, $2, $3::jsonb, NOW())
      ON CONFLICT(user_id)
-     DO UPDATE SET state = EXCLUDED.state,
-                   data = EXCLUDED.data,
-                   updated_at = NOW()`,
+     DO UPDATE SET
+       state = EXCLUDED.state,
+       data = EXCLUDED.data,
+       updated_at = NOW()`,
     [String(userId), state, JSON.stringify(data)]
   );
 }
@@ -225,10 +284,15 @@ async function saveBotUser(pool, user) {
     `INSERT INTO bale_bot_users(user_id, first_name, username, last_seen)
      VALUES($1, $2, $3, NOW())
      ON CONFLICT(user_id)
-     DO UPDATE SET first_name = EXCLUDED.first_name,
-                   username = EXCLUDED.username,
-                   last_seen = NOW()`,
-    [String(user.id), user.first_name || "", user.username || ""]
+     DO UPDATE SET
+       first_name = EXCLUDED.first_name,
+       username = EXCLUDED.username,
+       last_seen = NOW()`,
+    [
+      String(user.id),
+      user.first_name || "",
+      user.username || ""
+    ]
   );
 }
 
@@ -254,11 +318,12 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       userId,
       "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
     );
+
     return false;
   }
 
   try {
-    console.log("Forwarding invoice:", {
+    console.log("Forwarding invoice to manager:", {
       userId: String(userId),
       sourceChatId: template.chat_id,
       messageId: template.message_id,
@@ -267,12 +332,17 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
 
     await forwardMessage(
       token,
-      userId,
-      template.chat_id,
+      String(userId),
+      String(template.chat_id),
       template.message_id
     );
 
-    await setState(pool, userId, "waiting_receipt", { requestId });
+    await setState(
+      pool,
+      userId,
+      "waiting_receipt",
+      { requestId }
+    );
 
     await sendMessage(
       token,
@@ -282,6 +352,7 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     );
 
     console.log("Invoice forwarded successfully:", requestId);
+
     return true;
   } catch (error) {
     console.error("Invoice forwarding failed:", error);
@@ -304,16 +375,23 @@ async function sendTestInvoice(pool, token, ownerId) {
     return sendMessage(
       token,
       ownerId,
-      "❌ هنوز فاکتوری ثبت نشده است.\n\nابتدا فاکتور پرداخت را از حساب مالک برای ربات ارسال کنید.",
+      "❌ هنوز فاکتوری ثبت نشده است.\n\n" +
+      "ابتدا فاکتور پرداخت را از حساب مالک در گروهی که ربات عضو آن است ارسال کنید.",
       ownerMenu()
     );
   }
 
   try {
+    console.log("Owner test invoice details:", {
+      destinationChatId: String(ownerId),
+      sourceChatId: String(template.chat_id),
+      messageId: template.message_id
+    });
+
     await forwardMessage(
       token,
-      ownerId,
-      template.chat_id,
+      String(ownerId),
+      String(template.chat_id),
       template.message_id
     );
 
@@ -325,7 +403,7 @@ async function sendTestInvoice(pool, token, ownerId) {
       managerTestMenu()
     );
 
-    console.log("Owner test invoice forwarded.");
+    console.log("Owner test invoice forwarded successfully.");
   } catch (error) {
     console.error("Owner test invoice error:", error);
 
@@ -355,7 +433,12 @@ async function createPaymentRequest(pool, token, userId, details) {
     ]
   );
 
-  return sendInvoiceToUser(pool, token, userId, result.rows[0].id);
+  return sendInvoiceToUser(
+    pool,
+    token,
+    userId,
+    result.rows[0].id
+  );
 }
 
 async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
@@ -365,10 +448,13 @@ async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
   );
 
   const request = result.rows[0];
+
   if (!request) return;
 
   const typeText =
-    request.request_type === "buy" ? "خرید اشتراک" : "تمدید اشتراک";
+    request.request_type === "buy"
+      ? "خرید اشتراک"
+      : "تمدید اشتراک";
 
   await sendMessage(
     token,
@@ -393,7 +479,7 @@ async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
         request.receipt_message_id
       );
     } catch (error) {
-      console.error("Receipt copy error:", error.message);
+      console.error("Receipt copy error:", error);
 
       await sendMessage(
         token,
@@ -441,7 +527,12 @@ async function listRequests(pool, token, config, status, title, type) {
     );
   }
 
-  await sendMessage(token, config.ownerId, "منوی مالک:", ownerMenu());
+  await sendMessage(
+    token,
+    config.ownerId,
+    "منوی مالک:",
+    ownerMenu()
+  );
 }
 
 async function showSchools(pool, token, ownerId) {
@@ -454,7 +545,12 @@ async function showSchools(pool, token, ownerId) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, ownerId, "هنوز مدرسه‌ای ثبت نشده است.", ownerMenu());
+    return sendMessage(
+      token,
+      ownerId,
+      "هنوز مدرسه‌ای ثبت نشده است.",
+      ownerMenu()
+    );
   }
 
   await sendMessage(token, ownerId, "🏫 فهرست مدارس:");
@@ -487,7 +583,12 @@ async function showUsers(pool, token, ownerId) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, ownerId, "هنوز کاربری با ربات تعامل نکرده است.", ownerMenu());
+    return sendMessage(
+      token,
+      ownerId,
+      "هنوز کاربری با ربات تعامل نکرده است.",
+      ownerMenu()
+    );
   }
 
   for (const user of result.rows) {
@@ -562,7 +663,9 @@ async function publishReport(token, config, request, admin) {
   }
 
   const typeText =
-    request.request_type === "buy" ? "خرید اشتراک" : "تمدید اشتراک";
+    request.request_type === "buy"
+      ? "خرید اشتراک"
+      : "تمدید اشتراک";
 
   const text =
     `✅ پرداخت تأیید شد\n\n` +
@@ -575,7 +678,7 @@ async function publishReport(token, config, request, admin) {
     await sendMessage(token, config.reportChannelId, text);
     console.log("Payment report published:", request.id);
   } catch (error) {
-    console.error("Report channel error:", error.message);
+    console.error("Report channel error:", error);
   }
 }
 
@@ -597,19 +700,27 @@ async function approveRequest(pool, token, config, requestId) {
 
     request = found.rows[0];
 
-    if (!request) throw new Error("درخواست پیدا نشد.");
+    if (!request) {
+      throw new Error("درخواست پیدا نشد.");
+    }
 
     if (request.status !== "pending_review") {
-      throw new Error("این درخواست در انتظار بررسی نیست یا قبلاً بررسی شده است.");
+      throw new Error(
+        "این درخواست در انتظار بررسی نیست یا قبلاً بررسی شده است."
+      );
     }
 
     if (request.request_type === "buy") {
       temporaryPassword = crypto.randomBytes(5).toString("hex");
 
-      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+      const passwordHash = await bcrypt.hash(
+        temporaryPassword,
+        10
+      );
 
       const subscriptionCode =
-        "MAD-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        "MAD-" +
+        crypto.randomBytes(3).toString("hex").toUpperCase();
 
       const created = await client.query(
         `INSERT INTO admins
@@ -631,8 +742,10 @@ async function approveRequest(pool, token, config, requestId) {
 
       await client.query(
         `UPDATE bale_payment_requests
-         SET admin_id = $2, status = 'approved',
-             reviewed_at = NOW(), updated_at = NOW()
+         SET admin_id = $2,
+             status = 'approved',
+             reviewed_at = NOW(),
+             updated_at = NOW()
          WHERE id = $1`,
         [requestId, admin.id]
       );
@@ -641,8 +754,10 @@ async function approveRequest(pool, token, config, requestId) {
         `UPDATE admins
          SET subscription_active = true,
              subscription_expires_at =
-               GREATEST(COALESCE(subscription_expires_at, NOW()), NOW())
-               + INTERVAL '1 year'
+               GREATEST(
+                 COALESCE(subscription_expires_at, NOW()),
+                 NOW()
+               ) + INTERVAL '1 year'
          WHERE id = $1
          RETURNING id, username, school_name, subscription_code,
                    subscription_expires_at`,
@@ -650,14 +765,18 @@ async function approveRequest(pool, token, config, requestId) {
       );
 
       if (!updated.rows.length) {
-        throw new Error("مدرسه مربوط به درخواست تمدید پیدا نشد.");
+        throw new Error(
+          "مدرسه مربوط به درخواست تمدید پیدا نشد."
+        );
       }
 
       admin = updated.rows[0];
 
       await client.query(
         `UPDATE bale_payment_requests
-         SET status = 'approved', reviewed_at = NOW(), updated_at = NOW()
+         SET status = 'approved',
+             reviewed_at = NOW(),
+             updated_at = NOW()
          WHERE id = $1`,
         [requestId]
       );
@@ -724,14 +843,18 @@ async function approveRequest(pool, token, config, requestId) {
 async function rejectRequest(pool, token, config, requestId) {
   const result = await pool.query(
     `UPDATE bale_payment_requests
-     SET status = 'rejected', reviewed_at = NOW(), updated_at = NOW()
+     SET status = 'rejected',
+         reviewed_at = NOW(),
+         updated_at = NOW()
      WHERE id = $1 AND status = 'pending_review'
      RETURNING *`,
     [requestId]
   );
 
   if (!result.rows.length) {
-    throw new Error("درخواست پیدا نشد یا قبلاً بررسی شده است.");
+    throw new Error(
+      "درخواست پیدا نشد یا قبلاً بررسی شده است."
+    );
   }
 
   const request = result.rows[0];
@@ -758,7 +881,12 @@ async function showRequestDetail(pool, token, ownerId, id) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, ownerId, "درخواست پیدا نشد.", ownerMenu());
+    return sendMessage(
+      token,
+      ownerId,
+      "درخواست پیدا نشد.",
+      ownerMenu()
+    );
   }
 
   const item = result.rows[0];
@@ -777,7 +905,11 @@ async function showRequestDetail(pool, token, ownerId, id) {
 }
 
 async function handleOwnerCommand(pool, token, config, text, userId) {
-  if (text === "/owner" || text === "/start" || text === BUTTONS.OWNER_PANEL) {
+  if (
+    text === "/owner" ||
+    text === "/start" ||
+    text === BUTTONS.OWNER_PANEL
+  ) {
     await clearState(pool, userId);
 
     return sendMessage(
@@ -798,15 +930,23 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
 
   if (text === BUTTONS.PAYMENTS || text === "/payments") {
     return listRequests(
-      pool, token, config,
-      "pending_review", "درخواست‌های خرید", "buy"
+      pool,
+      token,
+      config,
+      "pending_review",
+      "درخواست‌های خرید",
+      "buy"
     );
   }
 
   if (text === BUTTONS.RENEWALS || text === "/renewals") {
     return listRequests(
-      pool, token, config,
-      "pending_review", "درخواست‌های تمدید", "renew"
+      pool,
+      token,
+      config,
+      "pending_review",
+      "درخواست‌های تمدید",
+      "renew"
     );
   }
 
@@ -843,11 +983,18 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
   }
 
   const approveMatch = text.match(/^\/approve_(\d+)$/);
+
   if (approveMatch) {
     try {
-      await approveRequest(pool, token, config, Number(approveMatch[1]));
+      await approveRequest(
+        pool,
+        token,
+        config,
+        Number(approveMatch[1])
+      );
     } catch (error) {
       console.error("Approve error:", error);
+
       await sendMessage(
         token,
         userId,
@@ -855,13 +1002,20 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
         ownerMenu()
       );
     }
+
     return;
   }
 
   const rejectMatch = text.match(/^\/reject_(\d+)$/);
+
   if (rejectMatch) {
     try {
-      await rejectRequest(pool, token, config, Number(rejectMatch[1]));
+      await rejectRequest(
+        pool,
+        token,
+        config,
+        Number(rejectMatch[1])
+      );
     } catch (error) {
       await sendMessage(
         token,
@@ -870,12 +1024,19 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
         ownerMenu()
       );
     }
+
     return;
   }
 
   const detailMatch = text.match(/^\/detail_(\d+)$/);
+
   if (detailMatch) {
-    return showRequestDetail(pool, token, userId, Number(detailMatch[1]));
+    return showRequestDetail(
+      pool,
+      token,
+      userId,
+      Number(detailMatch[1])
+    );
   }
 
   if (text === "/testinvoice") {
@@ -926,7 +1087,10 @@ async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const requestId = Number(state.data?.requestId);
 
-  const hasPhoto = Array.isArray(message.photo) && message.photo.length > 0;
+  const hasPhoto =
+    Array.isArray(message.photo) &&
+    message.photo.length > 0;
+
   const hasDocument = Boolean(message.document);
   const hasText = Boolean(message.text);
 
@@ -939,7 +1103,11 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
-  const type = hasPhoto ? "photo" : hasDocument ? "document" : "text";
+  const type = hasPhoto
+    ? "photo"
+    : hasDocument
+      ? "document"
+      : "text";
 
   const result = await pool.query(
     `UPDATE bale_payment_requests
@@ -948,10 +1116,17 @@ async function handleReceipt(pool, token, config, message, state) {
          receipt_message_id = $3,
          receipt_type = $4,
          updated_at = NOW()
-     WHERE id = $1 AND bale_user_id = $5
+     WHERE id = $1
+       AND bale_user_id = $5
        AND status = 'awaiting_receipt'
      RETURNING id`,
-    [requestId, String(message.chat.id), message.message_id, type, userId]
+    [
+      requestId,
+      String(message.chat.id),
+      message.message_id,
+      type,
+      userId
+    ]
   );
 
   if (!result.rows.length) {
@@ -974,7 +1149,12 @@ async function handleReceipt(pool, token, config, message, state) {
     mainMenu()
   );
 
-  await notifyOwnerAboutReceipt(pool, token, requestId, config);
+  await notifyOwnerAboutReceipt(
+    pool,
+    token,
+    requestId,
+    config
+  );
 }
 
 async function handleBroadcast(pool, token, config, message) {
@@ -995,10 +1175,11 @@ async function handleBroadcast(pool, token, config, message) {
         String(message.chat.id),
         message.message_id
       );
+
       sent++;
     } catch (error) {
       failed++;
-      console.error("Broadcast error:", error.message);
+      console.error("Broadcast error:", error);
     }
   }
 
@@ -1017,7 +1198,13 @@ async function handleTextState(pool, token, config, message, state) {
   const text = String(message.text || "").trim();
 
   if (state.state === "waiting_receipt") {
-    return handleReceipt(pool, token, config, message, state);
+    return handleReceipt(
+      pool,
+      token,
+      config,
+      message,
+      state
+    );
   }
 
   if (state.state === "waiting_broadcast") {
@@ -1039,9 +1226,12 @@ async function handleTextState(pool, token, config, message, state) {
       );
     }
 
-    await setState(pool, userId, "owner_test_username", {
-      schoolName: text
-    });
+    await setState(
+      pool,
+      userId,
+      "owner_test_username",
+      { schoolName: text }
+    );
 
     return sendMessage(
       token,
@@ -1080,9 +1270,12 @@ async function handleTextState(pool, token, config, message, state) {
       );
     }
 
-    await setState(pool, userId, "buy_username", {
-      schoolName: text
-    });
+    await setState(
+      pool,
+      userId,
+      "buy_username",
+      { schoolName: text }
+    );
 
     return sendMessage(
       token,
@@ -1120,8 +1313,9 @@ async function handleTextState(pool, token, config, message, state) {
 
     const pending = await pool.query(
       `SELECT id FROM bale_payment_requests
-       WHERE username = $1 AND request_type = 'buy'
-       AND status IN ('awaiting_receipt', 'pending_review')`,
+       WHERE username = $1
+         AND request_type = 'buy'
+         AND status IN ('awaiting_receipt', 'pending_review')`,
       [username]
     );
 
@@ -1136,11 +1330,16 @@ async function handleTextState(pool, token, config, message, state) {
 
     await clearState(pool, userId);
 
-    return createPaymentRequest(pool, token, userId, {
-      schoolName: state.data.schoolName,
-      username,
-      requestType: "buy"
-    });
+    return createPaymentRequest(
+      pool,
+      token,
+      userId,
+      {
+        schoolName: state.data.schoolName,
+        username,
+        requestType: "buy"
+      }
+    );
   }
 
   if (state.state === "renew_code") {
@@ -1148,7 +1347,8 @@ async function handleTextState(pool, token, config, message, state) {
 
     const found = await pool.query(
       `SELECT id, school_name, username, subscription_active
-       FROM admins WHERE UPPER(subscription_code) = $1`,
+       FROM admins
+       WHERE UPPER(subscription_code) = $1`,
       [code]
     );
 
@@ -1165,8 +1365,9 @@ async function handleTextState(pool, token, config, message, state) {
 
     const pending = await pool.query(
       `SELECT id FROM bale_payment_requests
-       WHERE admin_id = $1 AND request_type = 'renew'
-       AND status IN ('awaiting_receipt', 'pending_review')`,
+       WHERE admin_id = $1
+         AND request_type = 'renew'
+         AND status IN ('awaiting_receipt', 'pending_review')`,
       [admin.id]
     );
 
@@ -1181,19 +1382,29 @@ async function handleTextState(pool, token, config, message, state) {
 
     await clearState(pool, userId);
 
-    return createPaymentRequest(pool, token, userId, {
-      adminId: admin.id,
-      schoolName: admin.school_name,
-      username: admin.username,
-      requestType: "renew"
-    });
+    return createPaymentRequest(
+      pool,
+      token,
+      userId,
+      {
+        adminId: admin.id,
+        schoolName: admin.school_name,
+        username: admin.username,
+        requestType: "renew"
+      }
+    );
   }
 }
 
 // ذخیره فاکتور مالک
 async function captureOwnerInvoice(pool, config, update, message) {
-  if (String(message.from?.id) !== String(config.ownerId)) return false;
-  if (!message.invoice) return false;
+  if (String(message.from?.id) !== String(config.ownerId)) {
+    return false;
+  }
+
+  if (!message.invoice) {
+    return false;
+  }
 
   await pool.query(
     `INSERT INTO bale_payment_templates
@@ -1201,14 +1412,15 @@ async function captureOwnerInvoice(pool, config, update, message) {
        message_type, message_data, status)
      VALUES($1, $2, $3, $4, 'invoice', $5::jsonb, 'captured')
      ON CONFLICT(update_id)
-     DO UPDATE SET chat_id = EXCLUDED.chat_id,
-                   message_id = EXCLUDED.message_id,
-                   message_data = EXCLUDED.message_data,
-                   status = 'captured'`,
+     DO UPDATE SET
+       chat_id = EXCLUDED.chat_id,
+       message_id = EXCLUDED.message_id,
+       message_data = EXCLUDED.message_data,
+       status = 'captured'`,
     [
       update.update_id,
       String(message.chat.id),
-      message.message_id,
+      normalizeMessageId(message.message_id),
       String(message.from.id),
       JSON.stringify(message.invoice)
     ]
@@ -1220,18 +1432,29 @@ async function captureOwnerInvoice(pool, config, update, message) {
     "✅ فاکتور پرداخت ذخیره شد و از این پس برای خرید و تمدید استفاده می‌شود."
   );
 
-  console.log("Bale invoice template captured:", message.message_id);
+  console.log("Bale invoice template captured:", {
+    updateId: update.update_id,
+    chatId: String(message.chat.id),
+    messageId: message.message_id
+  });
+
   return true;
 }
 
 async function handleMessage(pool, config, update, message) {
-  if (!message?.from || !message?.chat) return;
+  if (!message?.from || !message?.chat) {
+    return;
+  }
 
   const userId = String(message.from.id);
 
-  if (await captureOwnerInvoice(pool, config, update, message)) return;
+  if (await captureOwnerInvoice(pool, config, update, message)) {
+    return;
+  }
 
-  if (message.chat.type !== "private") return;
+  if (message.chat.type !== "private") {
+    return;
+  }
 
   await saveBotUser(pool, message.from);
 
@@ -1261,8 +1484,18 @@ async function handleMessage(pool, config, update, message) {
       );
     }
 
-    if (text === BUTTONS.BUY && (await getState(pool, userId))?.state === "owner_manager_panel") {
-      await setState(pool, userId, "owner_test_school_name", {});
+    const currentState = await getState(pool, userId);
+
+    if (
+      text === BUTTONS.BUY &&
+      currentState?.state === "owner_manager_panel"
+    ) {
+      await setState(
+        pool,
+        userId,
+        "owner_test_school_name",
+        {}
+      );
 
       return sendMessage(
         config.token,
@@ -1272,7 +1505,10 @@ async function handleMessage(pool, config, update, message) {
       );
     }
 
-    if (text === BUTTONS.RENEW && (await getState(pool, userId))?.state === "owner_manager_panel") {
+    if (
+      text === BUTTONS.RENEW &&
+      currentState?.state === "owner_manager_panel"
+    ) {
       return sendMessage(
         config.token,
         userId,
@@ -1281,7 +1517,10 @@ async function handleMessage(pool, config, update, message) {
       );
     }
 
-    if (text === BUTTONS.HELP && (await getState(pool, userId))?.state === "owner_manager_panel") {
+    if (
+      text === BUTTONS.HELP &&
+      currentState?.state === "owner_manager_panel"
+    ) {
       return sendMessage(
         config.token,
         userId,
@@ -1290,45 +1529,48 @@ async function handleMessage(pool, config, update, message) {
       );
     }
 
-    const state = await getState(pool, userId);
-
-    if (
-      state?.state === "owner_manager_panel" &&
-      text !== BUTTONS.BACK &&
-      text !== BUTTONS.OWNER_PANEL
-    ) {
-      if (text === "/start" || text === "/owner") {
-        await clearState(pool, userId);
-        return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
-      }
-
-      if (text === BUTTONS.MANAGER_PANEL) {
-        return sendMessage(
-          config.token,
-          userId,
-          "🧪 پنل آزمایشی مدیر فعال است.",
-          managerTestMenu()
-        );
-      }
-    }
-
     if (text === BUTTONS.OWNER_PANEL || text === "/owner") {
       await clearState(pool, userId);
-      return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
+
+      return sendMessage(
+        config.token,
+        userId,
+        "👑 پنل مالک",
+        ownerMenu()
+      );
     }
 
-    if (text.startsWith("/approve_") ||
-        text.startsWith("/reject_") ||
-        text.startsWith("/detail_") ||
-        text === "/schools" ||
-        text === "/users" ||
-        text === "/payments" ||
-        text === "/renewals" ||
-        text === "/settings" ||
-        text === "/broadcast" ||
-        text === "/testchannel" ||
-        text === "/testinvoice") {
-      return handleOwnerCommand(pool, config.token, config, text, userId);
+    if (text === "/start") {
+      await clearState(pool, userId);
+
+      return sendMessage(
+        config.token,
+        userId,
+        "👑 پنل مالک",
+        ownerMenu()
+      );
+    }
+
+    if (
+      text.startsWith("/approve_") ||
+      text.startsWith("/reject_") ||
+      text.startsWith("/detail_") ||
+      text === "/schools" ||
+      text === "/users" ||
+      text === "/payments" ||
+      text === "/renewals" ||
+      text === "/settings" ||
+      text === "/broadcast" ||
+      text === "/testchannel" ||
+      text === "/testinvoice"
+    ) {
+      return handleOwnerCommand(
+        pool,
+        config.token,
+        config,
+        text,
+        userId
+      );
     }
 
     if (
@@ -1341,22 +1583,31 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.TEST_CHANNEL ||
       text === BUTTONS.MANAGER_PANEL
     ) {
-      return handleOwnerCommand(pool, config.token, config, text, userId);
+      return handleOwnerCommand(
+        pool,
+        config.token,
+        config,
+        text,
+        userId
+      );
     }
 
-    if (state && state.state !== "owner_manager_panel") {
-      return handleTextState(pool, config.token, config, message, state);
+    const state = await getState(pool, userId);
+
+    if (state) {
+      return handleTextState(
+        pool,
+        config.token,
+        config,
+        message,
+        state
+      );
     }
 
-    if (state?.state === "owner_manager_panel") {
-      return handleTextState(pool, config.token, config, message, state);
-    }
-
-    if (text === "/start") {
-      return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
-    }
+    return;
   }
 
+  // شروع ربات برای کاربران
   if (text === "/start") {
     await clearState(pool, userId);
 
@@ -1384,17 +1635,30 @@ async function handleMessage(pool, config, update, message) {
   const state = await getState(pool, userId);
 
   if (state) {
-    return handleTextState(pool, config.token, config, message, state);
+    return handleTextState(
+      pool,
+      config.token,
+      config,
+      message,
+      state
+    );
   }
 
   if (text) {
-    return handleUserMenu(pool, config.token, userId, text);
+    return handleUserMenu(
+      pool,
+      config.token,
+      userId,
+      text
+    );
   }
 }
 
 // دریافت پیام کانال و اعلام شناسه به مالک
 async function handleChannelPost(config, channelPost) {
-  if (!channelPost?.chat?.id) return;
+  if (!channelPost?.chat?.id) {
+    return;
+  }
 
   const chatId = String(channelPost.chat.id);
   const title = channelPost.chat.title || "بدون عنوان";
@@ -1417,8 +1681,13 @@ async function handleChannelPost(config, channelPost) {
 }
 
 export function createBaleRouter({ ownerSecret, pool }) {
-  if (!pool) throw new Error("pool دیتابیس ارسال نشده است.");
-  if (!ownerSecret) throw new Error("OWNER_SECRET تنظیم نشده است.");
+  if (!pool) {
+    throw new Error("pool دیتابیس ارسال نشده است.");
+  }
+
+  if (!ownerSecret) {
+    throw new Error("OWNER_SECRET تنظیم نشده است.");
+  }
 
   const config = getConfig();
   const router = express.Router();
@@ -1434,7 +1703,10 @@ export function createBaleRouter({ ownerSecret, pool }) {
         });
       }
 
-      const me = await baleRequest(config.token, "getMe");
+      const me = await baleRequest(
+        config.token,
+        "getMe"
+      );
 
       res.json({
         ok: true,
@@ -1465,9 +1737,11 @@ export function createBaleRouter({ ownerSecret, pool }) {
         `${config.webhookBaseUrl.replace(/\/+$/, "")}` +
         `/api/bale/webhook/${config.webhookSecret}`;
 
-      const result = await baleRequest(config.token, "setWebhook", {
-        url: webhookUrl
-      });
+      const result = await baleRequest(
+        config.token,
+        "setWebhook",
+        { url: webhookUrl }
+      );
 
       res.json({
         ok: true,
@@ -1491,7 +1765,11 @@ export function createBaleRouter({ ownerSecret, pool }) {
         });
       }
 
-      const result = await baleRequest(config.token, "deleteWebhook", {});
+      const result = await baleRequest(
+        config.token,
+        "deleteWebhook",
+        {}
+      );
 
       res.json({
         ok: true,
@@ -1519,12 +1797,22 @@ export function createBaleRouter({ ownerSecret, pool }) {
       const update = req.body || {};
 
       if (update.message) {
-        await handleMessage(pool, config, update, update.message);
+        await handleMessage(
+          pool,
+          config,
+          update,
+          update.message
+        );
+
         return;
       }
 
       if (update.channel_post) {
-        await handleChannelPost(config, update.channel_post);
+        await handleChannelPost(
+          config,
+          update.channel_post
+        );
+
         return;
       }
 
@@ -1543,12 +1831,18 @@ export function createBaleRouter({ ownerSecret, pool }) {
         );
       }
     } catch (error) {
-      console.error("Bale webhook processing error:", error);
+      console.error(
+        "Bale webhook processing error:",
+        error
+      );
     }
   });
 
   dbReady.catch(error => {
-    console.error("Bale database initialization error:", error);
+    console.error(
+      "Bale database initialization error:",
+      error
+    );
   });
 
   return router;
