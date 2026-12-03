@@ -5,6 +5,23 @@ import bcrypt from "bcrypt";
 
 const PRICE_TOMAN = 150000;
 
+const BUTTONS = {
+  BUY: "🛒 خرید اشتراک",
+  RENEW: "🔄 تمدید اشتراک",
+  HELP: "📌 راهنمای خرید",
+  OWNER_PANEL: "👑 پنل مالک",
+  MANAGER_PANEL: "🧪 پنل مدیر",
+  SCHOOLS: "🏫 مدارس",
+  USERS: "👥 کاربران",
+  PAYMENTS: "🛒 درخواست‌های خرید",
+  RENEWALS: "🔄 درخواست‌های تمدید",
+  BROADCAST: "📢 پیام همگانی",
+  SETTINGS: "⚙️ تنظیمات",
+  TEST_CHANNEL: "📡 آزمایش کانال گزارش",
+  BACK: "🔙 بازگشت به منوی مالک",
+  CANCEL: "❌ لغو عملیات"
+};
+
 function safeCompare(a, b) {
   const x = Buffer.from(String(a || ""));
   const y = Buffer.from(String(b || ""));
@@ -23,9 +40,11 @@ function getConfig() {
   };
 
   if (!config.token) throw new Error("BALE_BOT_TOKEN تنظیم نشده است.");
+
   if (!config.webhookSecret || config.webhookSecret.length < 32) {
     throw new Error("BALE_WEBHOOK_SECRET باید حداقل ۳۲ کاراکتر باشد.");
   }
+
   if (!config.ownerId) throw new Error("BALE_OWNER_ID تنظیم نشده است.");
 
   return config;
@@ -53,8 +72,13 @@ async function baleRequest(token, method, body = {}) {
 }
 
 async function sendMessage(token, chatId, text, replyMarkup) {
-  const body = { chat_id: chatId, text };
+  const body = {
+    chat_id: chatId,
+    text
+  };
+
   if (replyMarkup) body.reply_markup = replyMarkup;
+
   return baleRequest(token, "sendMessage", body);
 }
 
@@ -66,7 +90,6 @@ async function copyMessage(token, chatId, fromChatId, messageId) {
   });
 }
 
-// فوروارد پیام؛ نام فرستنده اصلی نمایش داده می‌شود.
 async function forwardMessage(token, chatId, fromChatId, messageId) {
   return baleRequest(token, "forwardMessage", {
     chat_id: chatId,
@@ -75,40 +98,43 @@ async function forwardMessage(token, chatId, fromChatId, messageId) {
   });
 }
 
-async function answerCallback(token, callbackId, text = "") {
-  try {
-    await baleRequest(token, "answerCallbackQuery", {
-      callback_query_id: callbackId,
-      text
-    });
-  } catch (error) {
-    console.error("Callback error:", error.message);
-  }
-}
-
+// کیبورد معمولی مدیر
 function mainMenu() {
   return {
-    inline_keyboard: [
-      [{ text: "🛒 خرید اشتراک", callback_data: "user:buy" }],
-      [{ text: "🔄 تمدید اشتراک", callback_data: "user:renew" }],
-      [{ text: "📌 راهنمای خرید", callback_data: "user:help" }]
-    ]
+    keyboard: [
+      [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }],
+      [{ text: BUTTONS.HELP }],
+      [{ text: BUTTONS.CANCEL }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
   };
 }
 
+// کیبورد معمولی مالک
 function ownerMenu() {
   return {
-    inline_keyboard: [
-      [
-        { text: "🏫 مدارس", callback_data: "owner:schools" },
-        { text: "👥 کاربران", callback_data: "owner:users" }
-      ],
-      [{ text: "🛒 درخواست‌های خرید", callback_data: "owner:payments" }],
-      [{ text: "🔄 درخواست‌های تمدید", callback_data: "owner:renewals" }],
-      [{ text: "📢 پیام همگانی", callback_data: "owner:broadcast" }],
-      [{ text: "⚙️ تنظیمات", callback_data: "owner:settings" }],
-      [{ text: "📡 آزمایش کانال گزارش", callback_data: "owner:testchannel" }]
-    ]
+    keyboard: [
+      [{ text: BUTTONS.SCHOOLS }, { text: BUTTONS.USERS }],
+      [{ text: BUTTONS.PAYMENTS }, { text: BUTTONS.RENEWALS }],
+      [{ text: BUTTONS.MANAGER_PANEL }],
+      [{ text: BUTTONS.BROADCAST }, { text: BUTTONS.SETTINGS }],
+      [{ text: BUTTONS.TEST_CHANNEL }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+function managerTestMenu() {
+  return {
+    keyboard: [
+      [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }],
+      [{ text: BUTTONS.HELP }],
+      [{ text: BUTTONS.BACK }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
   };
 }
 
@@ -183,6 +209,7 @@ async function getState(pool, userId) {
     "SELECT state, data FROM bale_bot_states WHERE user_id = $1",
     [String(userId)]
   );
+
   return result.rows[0] || null;
 }
 
@@ -213,10 +240,11 @@ async function getInvoiceTemplate(pool) {
      ORDER BY created_at DESC
      LIMIT 1`
   );
+
   return result.rows[0] || null;
 }
 
-// ارسال فاکتور برای مدیر با فوروارد
+// ارسال فاکتور واقعی برای مدیر
 async function sendInvoiceToUser(pool, token, userId, requestId) {
   const template = await getInvoiceTemplate(pool);
 
@@ -256,20 +284,57 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     console.log("Invoice forwarded successfully:", requestId);
     return true;
   } catch (error) {
-    console.error("Invoice forwarding failed:", {
-      requestId,
-      userId: String(userId),
-      message: error.message,
-      stack: error.stack
-    });
+    console.error("Invoice forwarding failed:", error);
 
     await sendMessage(
       token,
       userId,
-      "ارسال فاکتور با خطا مواجه شد.\nلطفاً بعداً دوباره تلاش کنید."
+      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
     );
 
     return false;
+  }
+}
+
+// آزمایش ارسال فاکتور برای خود مالک
+async function sendTestInvoice(pool, token, ownerId) {
+  const template = await getInvoiceTemplate(pool);
+
+  if (!template) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ هنوز فاکتوری ثبت نشده است.\n\nابتدا فاکتور پرداخت را از حساب مالک برای ربات ارسال کنید.",
+      ownerMenu()
+    );
+  }
+
+  try {
+    await forwardMessage(
+      token,
+      ownerId,
+      template.chat_id,
+      template.message_id
+    );
+
+    await sendMessage(
+      token,
+      ownerId,
+      "✅ فاکتور آزمایشی ارسال شد.\n\n" +
+      "این فقط یک آزمایش است و هیچ درخواست پرداخت یا اشتراک واقعی ایجاد نشده است.",
+      managerTestMenu()
+    );
+
+    console.log("Owner test invoice forwarded.");
+  } catch (error) {
+    console.error("Owner test invoice error:", error);
+
+    await sendMessage(
+      token,
+      ownerId,
+      `❌ ارسال فاکتور آزمایشی ناموفق بود.\n\n${error.message}`,
+      managerTestMenu()
+    );
   }
 }
 
@@ -313,13 +378,10 @@ async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
     `نوع: ${typeText}\n` +
     `مدرسه: ${request.school_name}\n` +
     `نام کاربری: ${request.username || "ثبت نشده"}\n` +
-    `مبلغ: ${PRICE_TOMAN.toLocaleString("en-US")} تومان`,
-    {
-      inline_keyboard: [[
-        { text: "✅ تأیید پرداخت", callback_data: `approve:${request.id}` },
-        { text: "❌ رد درخواست", callback_data: `reject:${request.id}` }
-      ]]
-    }
+    `مبلغ: ${PRICE_TOMAN.toLocaleString("en-US")} تومان\n\n` +
+    `برای تأیید: /approve_${request.id}\n` +
+    `برای رد: /reject_${request.id}`,
+    ownerMenu()
   );
 
   if (request.receipt_chat_id && request.receipt_message_id) {
@@ -332,6 +394,7 @@ async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
       );
     } catch (error) {
       console.error("Receipt copy error:", error.message);
+
       await sendMessage(
         token,
         config.ownerId,
@@ -353,7 +416,12 @@ async function listRequests(pool, token, config, status, title, type) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, config.ownerId, `📭 ${title}\n\nدرخواستی وجود ندارد.`);
+    return sendMessage(
+      token,
+      config.ownerId,
+      `📭 ${title}\n\nدرخواستی وجود ندارد.`,
+      ownerMenu()
+    );
   }
 
   await sendMessage(token, config.ownerId, `📋 ${title}`);
@@ -365,15 +433,15 @@ async function listRequests(pool, token, config, status, title, type) {
       `درخواست شماره ${item.id}\n` +
       `مدرسه: ${item.school_name}\n` +
       `نام کاربری: ${item.username || "—"}\n` +
-      `مبلغ: ${Number(item.amount_toman).toLocaleString("en-US")} تومان`,
-      {
-        inline_keyboard: [[
-          { text: "✅ تأیید", callback_data: `approve:${item.id}` },
-          { text: "❌ رد", callback_data: `reject:${item.id}` }
-        ]]
-      }
+      `مبلغ: ${Number(item.amount_toman).toLocaleString("en-US")} تومان\n` +
+      `وضعیت: ${item.status}\n\n` +
+      `/approve_${item.id} برای تأیید\n` +
+      `/reject_${item.id} برای رد\n` +
+      `/detail_${item.id} برای جزئیات`
     );
   }
+
+  await sendMessage(token, config.ownerId, "منوی مالک:", ownerMenu());
 }
 
 async function showSchools(pool, token, ownerId) {
@@ -386,7 +454,7 @@ async function showSchools(pool, token, ownerId) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, ownerId, "هنوز مدرسه‌ای ثبت نشده است.");
+    return sendMessage(token, ownerId, "هنوز مدرسه‌ای ثبت نشده است.", ownerMenu());
   }
 
   await sendMessage(token, ownerId, "🏫 فهرست مدارس:");
@@ -406,6 +474,8 @@ async function showSchools(pool, token, ownerId) {
       `پایان اشتراک: ${expiry}`
     );
   }
+
+  await sendMessage(token, ownerId, "منوی مالک:", ownerMenu());
 }
 
 async function showUsers(pool, token, ownerId) {
@@ -417,7 +487,7 @@ async function showUsers(pool, token, ownerId) {
   );
 
   if (!result.rows.length) {
-    return sendMessage(token, ownerId, "هنوز کاربری با ربات تعامل نکرده است.");
+    return sendMessage(token, ownerId, "هنوز کاربری با ربات تعامل نکرده است.", ownerMenu());
   }
 
   for (const user of result.rows) {
@@ -429,6 +499,8 @@ async function showUsers(pool, token, ownerId) {
       `نام کاربری: ${user.username ? "@" + user.username : "ندارد"}`
     );
   }
+
+  await sendMessage(token, ownerId, "منوی مالک:", ownerMenu());
 }
 
 async function showSettings(pool, token, config) {
@@ -441,18 +513,19 @@ async function showSettings(pool, token, config) {
     `مبلغ اشتراک: ${PRICE_TOMAN.toLocaleString("en-US")} تومان\n` +
     `فاکتور ذخیره‌شده: ${template ? "✅ موجود" : "❌ ثبت نشده"}\n` +
     `کانال گزارش: ${config.reportChannelId ? "✅ تنظیم شده" : "❌ تنظیم نشده"}\n\n` +
-    "برای ثبت فاکتور، فاکتور را از حساب مالک برای ربات بفرستید."
+    "برای ثبت فاکتور، فاکتور را از حساب مالک برای ربات بفرستید.",
+    ownerMenu()
   );
 }
 
-// آزمایش کانال گزارش
 async function testReportChannel(token, config) {
   if (!config.reportChannelId) {
     return sendMessage(
       token,
       config.ownerId,
       "❌ شناسه کانال تنظیم نشده است.\n\n" +
-      "متغیر BALE_REPORT_CHANNEL_ID را در Render اضافه کنید."
+      "متغیر BALE_REPORT_CHANNEL_ID را در Render اضافه کنید.",
+      ownerMenu()
     );
   }
 
@@ -466,15 +539,18 @@ async function testReportChannel(token, config) {
     await sendMessage(
       token,
       config.ownerId,
-      "✅ پیام آزمایشی با موفقیت در کانال ارسال شد."
+      "✅ پیام آزمایشی با موفقیت در کانال ارسال شد.",
+      ownerMenu()
     );
   } catch (error) {
     console.error("Channel test error:", error);
+
     await sendMessage(
       token,
       config.ownerId,
       `❌ ارسال پیام آزمایشی ناموفق بود:\n${error.message}\n\n` +
-      "بررسی کنید ربات در کانال عضو و مجاز به ارسال پیام باشد."
+      "بررسی کنید ربات در کانال عضو و مجاز به ارسال پیام باشد.",
+      ownerMenu()
     );
   }
 }
@@ -522,13 +598,16 @@ async function approveRequest(pool, token, config, requestId) {
     request = found.rows[0];
 
     if (!request) throw new Error("درخواست پیدا نشد.");
+
     if (request.status !== "pending_review") {
       throw new Error("این درخواست در انتظار بررسی نیست یا قبلاً بررسی شده است.");
     }
 
     if (request.request_type === "buy") {
       temporaryPassword = crypto.randomBytes(5).toString("hex");
+
       const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+
       const subscriptionCode =
         "MAD-" + crypto.randomBytes(3).toString("hex").toUpperCase();
 
@@ -606,7 +685,8 @@ async function approveRequest(pool, token, config, requestId) {
       `رمز عبور موقت: ${temporaryPassword}\n` +
       `کد اشتراک: ${admin.subscription_code}\n` +
       `اعتبار تا: ${expiry}\n\n` +
-      "اطلاعات ورود را در جای امن نگهداری کنید."
+      "اطلاعات ورود را در جای امن نگهداری کنید.",
+      mainMenu()
     );
 
     await sendMessage(
@@ -615,7 +695,8 @@ async function approveRequest(pool, token, config, requestId) {
       `✅ خرید اشتراک تأیید شد.\n` +
       `مدرسه: ${admin.school_name}\n` +
       `نام کاربری: ${admin.username}\n` +
-      `کد اشتراک: ${admin.subscription_code}`
+      `کد اشتراک: ${admin.subscription_code}`,
+      ownerMenu()
     );
   } else {
     await sendMessage(
@@ -623,7 +704,8 @@ async function approveRequest(pool, token, config, requestId) {
       request.bale_user_id,
       `✅ تمدید اشتراک مدرسه ${admin.school_name} انجام شد.\n` +
       `کد اشتراک: ${admin.subscription_code}\n` +
-      `اعتبار تا: ${expiry}`
+      `اعتبار تا: ${expiry}`,
+      mainMenu()
     );
 
     await sendMessage(
@@ -631,7 +713,8 @@ async function approveRequest(pool, token, config, requestId) {
       config.ownerId,
       `✅ تمدید اشتراک انجام شد.\n` +
       `مدرسه: ${admin.school_name}\n` +
-      `اعتبار تا: ${expiry}`
+      `اعتبار تا: ${expiry}`,
+      ownerMenu()
     );
   }
 
@@ -656,105 +739,152 @@ async function rejectRequest(pool, token, config, requestId) {
   await sendMessage(
     token,
     request.bale_user_id,
-    "❌ درخواست اشتراک شما تأیید نشد.\nاگر فکر می‌کنید اشتباهی رخ داده، با پشتیبانی تماس بگیرید."
+    "❌ درخواست اشتراک شما تأیید نشد.\nاگر فکر می‌کنید اشتباهی رخ داده، با پشتیبانی تماس بگیرید.",
+    mainMenu()
   );
 
-  await sendMessage(token, config.ownerId, `درخواست شماره ${requestId} رد شد.`);
+  await sendMessage(
+    token,
+    config.ownerId,
+    `درخواست شماره ${requestId} رد شد.`,
+    ownerMenu()
+  );
 }
 
-async function handleOwnerCallback(pool, token, config, callback) {
-  const data = callback.data || "";
-  const ownerId = String(callback.from?.id || "");
+async function showRequestDetail(pool, token, ownerId, id) {
+  const result = await pool.query(
+    "SELECT * FROM bale_payment_requests WHERE id = $1",
+    [id]
+  );
 
-  if (ownerId !== String(config.ownerId)) {
-    return answerCallback(token, callback.id, "اجازه انجام این عملیات را ندارید.");
+  if (!result.rows.length) {
+    return sendMessage(token, ownerId, "درخواست پیدا نشد.", ownerMenu());
   }
 
-  await answerCallback(token, callback.id);
+  const item = result.rows[0];
 
-  if (data === "owner:schools") {
-    return showSchools(pool, token, config.ownerId);
-  }
+  return sendMessage(
+    token,
+    ownerId,
+    `جزئیات درخواست ${item.id}\n` +
+    `مدرسه: ${item.school_name}\n` +
+    `نام کاربری: ${item.username || "—"}\n` +
+    `نوع: ${item.request_type}\n` +
+    `وضعیت: ${item.status}\n` +
+    `مبلغ: ${Number(item.amount_toman).toLocaleString("en-US")} تومان`,
+    ownerMenu()
+  );
+}
 
-  if (data === "owner:users") {
-    return showUsers(pool, token, config.ownerId);
-  }
-
-  if (data === "owner:payments") {
-    return listRequests(pool, token, config, "pending_review", "درخواست‌های خرید", "buy");
-  }
-
-  if (data === "owner:renewals") {
-    return listRequests(pool, token, config, "pending_review", "درخواست‌های تمدید", "renew");
-  }
-
-  if (data === "owner:settings") {
-    return showSettings(pool, token, config);
-  }
-
-  if (data === "owner:testchannel") {
-    return testReportChannel(token, config);
-  }
-
-  if (data === "owner:broadcast") {
-    await setState(pool, ownerId, "waiting_broadcast", {});
-    return sendMessage(token, ownerId, "پیام یا فایلی را برای ارسال همگانی بفرستید.");
-  }
-
-  if (data.startsWith("approve:")) {
-    const id = Number(data.split(":")[1]);
-    try {
-      await approveRequest(pool, token, config, id);
-    } catch (error) {
-      console.error("Approve error:", error);
-      await sendMessage(token, config.ownerId, `⚠️ تأیید انجام نشد:\n${error.message}`);
-    }
-    return;
-  }
-
-  if (data.startsWith("reject:")) {
-    const id = Number(data.split(":")[1]);
-    try {
-      await rejectRequest(pool, token, config, id);
-    } catch (error) {
-      await sendMessage(token, config.ownerId, `⚠️ رد انجام نشد:\n${error.message}`);
-    }
-    return;
-  }
-
-  if (data.startsWith("detail:")) {
-    const id = Number(data.split(":")[1]);
-    const result = await pool.query(
-      "SELECT * FROM bale_payment_requests WHERE id = $1",
-      [id]
-    );
-
-    if (!result.rows.length) {
-      return sendMessage(token, config.ownerId, "درخواست پیدا نشد.");
-    }
-
-    const item = result.rows[0];
+async function handleOwnerCommand(pool, token, config, text, userId) {
+  if (text === "/owner" || text === "/start" || text === BUTTONS.OWNER_PANEL) {
+    await clearState(pool, userId);
 
     return sendMessage(
       token,
-      config.ownerId,
-      `جزئیات درخواست ${item.id}\n` +
-      `مدرسه: ${item.school_name}\n` +
-      `نام کاربری: ${item.username || "—"}\n` +
-      `نوع: ${item.request_type}\n` +
-      `وضعیت: ${item.status}\n` +
-      `مبلغ: ${Number(item.amount_toman).toLocaleString("en-US")} تومان`
+      userId,
+      "👑 پنل مدیریت ربات مدیریت مدرسه",
+      ownerMenu()
     );
+  }
+
+  if (text === BUTTONS.SCHOOLS || text === "/schools") {
+    return showSchools(pool, token, userId);
+  }
+
+  if (text === BUTTONS.USERS || text === "/users") {
+    return showUsers(pool, token, userId);
+  }
+
+  if (text === BUTTONS.PAYMENTS || text === "/payments") {
+    return listRequests(
+      pool, token, config,
+      "pending_review", "درخواست‌های خرید", "buy"
+    );
+  }
+
+  if (text === BUTTONS.RENEWALS || text === "/renewals") {
+    return listRequests(
+      pool, token, config,
+      "pending_review", "درخواست‌های تمدید", "renew"
+    );
+  }
+
+  if (text === BUTTONS.SETTINGS || text === "/settings") {
+    return showSettings(pool, token, config);
+  }
+
+  if (text === BUTTONS.TEST_CHANNEL || text === "/testchannel") {
+    return testReportChannel(token, config);
+  }
+
+  if (text === BUTTONS.BROADCAST || text === "/broadcast") {
+    await setState(pool, userId, "waiting_broadcast", {});
+
+    return sendMessage(
+      token,
+      userId,
+      "پیام یا فایلی را برای ارسال همگانی بفرستید.\nبرای لغو /cancel را بفرستید.",
+      ownerMenu()
+    );
+  }
+
+  if (text === BUTTONS.MANAGER_PANEL) {
+    await setState(pool, userId, "owner_manager_panel", {});
+
+    return sendMessage(
+      token,
+      userId,
+      "🧪 وارد پنل آزمایشی مدیر شدید.\n\n" +
+      "در این قسمت می‌توانید روند خرید اشتراک و ارسال فاکتور را آزمایش کنید.\n" +
+      "هیچ اشتراک واقعی ایجاد یا تمدید نمی‌شود.",
+      managerTestMenu()
+    );
+  }
+
+  const approveMatch = text.match(/^\/approve_(\d+)$/);
+  if (approveMatch) {
+    try {
+      await approveRequest(pool, token, config, Number(approveMatch[1]));
+    } catch (error) {
+      console.error("Approve error:", error);
+      await sendMessage(
+        token,
+        userId,
+        `⚠️ تأیید انجام نشد:\n${error.message}`,
+        ownerMenu()
+      );
+    }
+    return;
+  }
+
+  const rejectMatch = text.match(/^\/reject_(\d+)$/);
+  if (rejectMatch) {
+    try {
+      await rejectRequest(pool, token, config, Number(rejectMatch[1]));
+    } catch (error) {
+      await sendMessage(
+        token,
+        userId,
+        `⚠️ رد انجام نشد:\n${error.message}`,
+        ownerMenu()
+      );
+    }
+    return;
+  }
+
+  const detailMatch = text.match(/^\/detail_(\d+)$/);
+  if (detailMatch) {
+    return showRequestDetail(pool, token, userId, Number(detailMatch[1]));
+  }
+
+  if (text === "/testinvoice") {
+    return sendTestInvoice(pool, token, userId);
   }
 }
 
-async function handleUserCallback(pool, token, config, callback) {
-  const userId = String(callback.from?.id || "");
-  const data = callback.data || "";
-
-  await answerCallback(token, callback.id);
-
-  if (data === "user:help") {
+async function handleUserMenu(pool, token, userId, text) {
+  if (text === BUTTONS.HELP || text === "/help") {
     return sendMessage(
       token,
       userId,
@@ -764,18 +894,31 @@ async function handleUserCallback(pool, token, config, callback) {
       "۳. فاکتور برای شما ارسال می‌شود.\n" +
       "۴. پس از پرداخت، رسید را ارسال کنید.\n" +
       "۵. پس از تأیید مالک، اشتراک فعال می‌شود.\n\n" +
-      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان"
+      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان",
+      mainMenu()
     );
   }
 
-  if (data === "user:buy") {
+  if (text === BUTTONS.BUY || text === "/buy") {
     await setState(pool, userId, "buy_school_name", {});
-    return sendMessage(token, userId, "🏫 نام مدرسه را وارد کنید:");
+
+    return sendMessage(
+      token,
+      userId,
+      "🏫 نام مدرسه را وارد کنید:",
+      mainMenu()
+    );
   }
 
-  if (data === "user:renew") {
+  if (text === BUTTONS.RENEW || text === "/renew") {
     await setState(pool, userId, "renew_code", {});
-    return sendMessage(token, userId, "🔑 کد اشتراک مدرسه را وارد کنید:");
+
+    return sendMessage(
+      token,
+      userId,
+      "🔑 کد اشتراک مدرسه را وارد کنید:",
+      mainMenu()
+    );
   }
 }
 
@@ -791,7 +934,8 @@ async function handleReceipt(pool, token, config, message, state) {
     return sendMessage(
       token,
       userId,
-      "لطفاً تصویر رسید، فایل رسید یا توضیحات پرداخت را ارسال کنید."
+      "لطفاً تصویر رسید، فایل رسید یا توضیحات پرداخت را ارسال کنید.",
+      mainMenu()
     );
   }
 
@@ -812,6 +956,7 @@ async function handleReceipt(pool, token, config, message, state) {
 
   if (!result.rows.length) {
     await clearState(pool, userId);
+
     return sendMessage(
       token,
       userId,
@@ -825,7 +970,8 @@ async function handleReceipt(pool, token, config, message, state) {
   await sendMessage(
     token,
     userId,
-    "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود."
+    "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
+    mainMenu()
   );
 
   await notifyOwnerAboutReceipt(pool, token, requestId, config);
@@ -861,7 +1007,8 @@ async function handleBroadcast(pool, token, config, message) {
   await sendMessage(
     token,
     ownerId,
-    `📢 ارسال همگانی تمام شد.\n\nموفق: ${sent}\nناموفق: ${failed}`
+    `📢 ارسال همگانی تمام شد.\n\nموفق: ${sent}\nناموفق: ${failed}`,
+    ownerMenu()
   );
 }
 
@@ -877,16 +1024,72 @@ async function handleTextState(pool, token, config, message, state) {
     if (userId !== String(config.ownerId)) {
       return clearState(pool, userId);
     }
+
     return handleBroadcast(pool, token, config, message);
+  }
+
+  // آزمایش خرید مدیر توسط مالک
+  if (state.state === "owner_test_school_name") {
+    if (text.length < 2 || text.length > 255) {
+      return sendMessage(
+        token,
+        userId,
+        "نام مدرسه معتبر نیست. دوباره وارد کنید:",
+        managerTestMenu()
+      );
+    }
+
+    await setState(pool, userId, "owner_test_username", {
+      schoolName: text
+    });
+
+    return sendMessage(
+      token,
+      userId,
+      "👤 نام کاربری آزمایشی مدیر را وارد کنید:",
+      managerTestMenu()
+    );
+  }
+
+  if (state.state === "owner_test_username") {
+    const username = text.replace(/^@/, "");
+
+    if (!/^[\p{L}\p{N}_.-]{3,50}$/u.test(username)) {
+      return sendMessage(
+        token,
+        userId,
+        "نام کاربری معتبر نیست. دوباره وارد کنید:",
+        managerTestMenu()
+      );
+    }
+
+    await clearState(pool, userId);
+
+    await sendTestInvoice(pool, token, userId);
+
+    return;
   }
 
   if (state.state === "buy_school_name") {
     if (text.length < 2 || text.length > 255) {
-      return sendMessage(token, userId, "نام مدرسه معتبر نیست. دوباره وارد کنید:");
+      return sendMessage(
+        token,
+        userId,
+        "نام مدرسه معتبر نیست. دوباره وارد کنید:",
+        mainMenu()
+      );
     }
 
-    await setState(pool, userId, "buy_username", { schoolName: text });
-    return sendMessage(token, userId, "👤 نام کاربری مدیر مدرسه را وارد کنید:");
+    await setState(pool, userId, "buy_username", {
+      schoolName: text
+    });
+
+    return sendMessage(
+      token,
+      userId,
+      "👤 نام کاربری مدیر مدرسه را وارد کنید:",
+      mainMenu()
+    );
   }
 
   if (state.state === "buy_username") {
@@ -896,7 +1099,8 @@ async function handleTextState(pool, token, config, message, state) {
       return sendMessage(
         token,
         userId,
-        "نام کاربری باید ۳ تا ۵۰ کاراکتر و شامل حروف یا اعداد باشد."
+        "نام کاربری باید ۳ تا ۵۰ کاراکتر و شامل حروف یا اعداد باشد.",
+        mainMenu()
       );
     }
 
@@ -906,7 +1110,12 @@ async function handleTextState(pool, token, config, message, state) {
     );
 
     if (existing.rows.length) {
-      return sendMessage(token, userId, "این نام کاربری قبلاً استفاده شده است. نام دیگری وارد کنید:");
+      return sendMessage(
+        token,
+        userId,
+        "این نام کاربری قبلاً استفاده شده است. نام دیگری وارد کنید:",
+        mainMenu()
+      );
     }
 
     const pending = await pool.query(
@@ -917,7 +1126,12 @@ async function handleTextState(pool, token, config, message, state) {
     );
 
     if (pending.rows.length) {
-      return sendMessage(token, userId, "برای این نام کاربری درخواست در حال بررسی وجود دارد.");
+      return sendMessage(
+        token,
+        userId,
+        "برای این نام کاربری درخواست در حال بررسی وجود دارد.",
+        mainMenu()
+      );
     }
 
     await clearState(pool, userId);
@@ -939,7 +1153,12 @@ async function handleTextState(pool, token, config, message, state) {
     );
 
     if (!found.rows.length) {
-      return sendMessage(token, userId, "❌ کد اشتراک پیدا نشد. دوباره بررسی کنید:");
+      return sendMessage(
+        token,
+        userId,
+        "❌ کد اشتراک پیدا نشد. دوباره بررسی کنید:",
+        mainMenu()
+      );
     }
 
     const admin = found.rows[0];
@@ -952,7 +1171,12 @@ async function handleTextState(pool, token, config, message, state) {
     );
 
     if (pending.rows.length) {
-      return sendMessage(token, userId, "برای این مدرسه درخواست تمدید در حال بررسی وجود دارد.");
+      return sendMessage(
+        token,
+        userId,
+        "برای این مدرسه درخواست تمدید در حال بررسی وجود دارد.",
+        mainMenu()
+      );
     }
 
     await clearState(pool, userId);
@@ -1013,39 +1237,129 @@ async function handleMessage(pool, config, update, message) {
 
   const text = String(message.text || "").trim();
 
+  // دستورات مالک
   if (userId === String(config.ownerId)) {
-    if (text === "/owner" || text === "/start") {
+    if (text === "/cancel" || text === BUTTONS.CANCEL) {
       await clearState(pool, userId);
+
       return sendMessage(
         config.token,
         userId,
-        "👑 پنل مدیریت ربات مدیریت مدرسه",
+        "عملیات لغو شد.",
         ownerMenu()
       );
     }
 
-    if (text === "/schools") return showSchools(pool, config.token, userId);
-    if (text === "/users") return showUsers(pool, config.token, userId);
+    if (text === BUTTONS.BACK) {
+      await clearState(pool, userId);
 
-    if (text === "/payments") {
-      return listRequests(pool, config.token, config, "pending_review", "درخواست‌های خرید", "buy");
+      return sendMessage(
+        config.token,
+        userId,
+        "👑 به پنل مالک برگشتید.",
+        ownerMenu()
+      );
     }
 
-    if (text === "/renewals") {
-      return listRequests(pool, config.token, config, "pending_review", "درخواست‌های تمدید", "renew");
+    if (text === BUTTONS.BUY && (await getState(pool, userId))?.state === "owner_manager_panel") {
+      await setState(pool, userId, "owner_test_school_name", {});
+
+      return sendMessage(
+        config.token,
+        userId,
+        "🧪 نام مدرسه آزمایشی را وارد کنید:",
+        managerTestMenu()
+      );
     }
 
-    if (text === "/settings") return showSettings(pool, config.token, config);
-    if (text === "/testchannel") return testReportChannel(config.token, config);
+    if (text === BUTTONS.RENEW && (await getState(pool, userId))?.state === "owner_manager_panel") {
+      return sendMessage(
+        config.token,
+        userId,
+        "🧪 آزمایش تمدید در این نسخه فعال نیست.\nبرای آزمایش ارسال فاکتور، خرید اشتراک را انتخاب کنید.",
+        managerTestMenu()
+      );
+    }
 
-    if (text === "/broadcast") {
-      await setState(pool, userId, "waiting_broadcast", {});
-      return sendMessage(config.token, userId, "پیام یا فایل موردنظر برای ارسال همگانی را بفرستید.");
+    if (text === BUTTONS.HELP && (await getState(pool, userId))?.state === "owner_manager_panel") {
+      return sendMessage(
+        config.token,
+        userId,
+        "این پنل فقط برای آزمایش تجربه مدیر و ارسال فاکتور است.",
+        managerTestMenu()
+      );
+    }
+
+    const state = await getState(pool, userId);
+
+    if (
+      state?.state === "owner_manager_panel" &&
+      text !== BUTTONS.BACK &&
+      text !== BUTTONS.OWNER_PANEL
+    ) {
+      if (text === "/start" || text === "/owner") {
+        await clearState(pool, userId);
+        return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
+      }
+
+      if (text === BUTTONS.MANAGER_PANEL) {
+        return sendMessage(
+          config.token,
+          userId,
+          "🧪 پنل آزمایشی مدیر فعال است.",
+          managerTestMenu()
+        );
+      }
+    }
+
+    if (text === BUTTONS.OWNER_PANEL || text === "/owner") {
+      await clearState(pool, userId);
+      return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
+    }
+
+    if (text.startsWith("/approve_") ||
+        text.startsWith("/reject_") ||
+        text.startsWith("/detail_") ||
+        text === "/schools" ||
+        text === "/users" ||
+        text === "/payments" ||
+        text === "/renewals" ||
+        text === "/settings" ||
+        text === "/broadcast" ||
+        text === "/testchannel" ||
+        text === "/testinvoice") {
+      return handleOwnerCommand(pool, config.token, config, text, userId);
+    }
+
+    if (
+      text === BUTTONS.SCHOOLS ||
+      text === BUTTONS.USERS ||
+      text === BUTTONS.PAYMENTS ||
+      text === BUTTONS.RENEWALS ||
+      text === BUTTONS.SETTINGS ||
+      text === BUTTONS.BROADCAST ||
+      text === BUTTONS.TEST_CHANNEL ||
+      text === BUTTONS.MANAGER_PANEL
+    ) {
+      return handleOwnerCommand(pool, config.token, config, text, userId);
+    }
+
+    if (state && state.state !== "owner_manager_panel") {
+      return handleTextState(pool, config.token, config, message, state);
+    }
+
+    if (state?.state === "owner_manager_panel") {
+      return handleTextState(pool, config.token, config, message, state);
+    }
+
+    if (text === "/start") {
+      return sendMessage(config.token, userId, "👑 پنل مالک", ownerMenu());
     }
   }
 
   if (text === "/start") {
     await clearState(pool, userId);
+
     return sendMessage(
       config.token,
       userId,
@@ -1056,9 +1370,15 @@ async function handleMessage(pool, config, update, message) {
     );
   }
 
-  if (text === "/cancel") {
+  if (text === "/cancel" || text === BUTTONS.CANCEL) {
     await clearState(pool, userId);
-    return sendMessage(config.token, userId, "عملیات لغو شد.", mainMenu());
+
+    return sendMessage(
+      config.token,
+      userId,
+      "عملیات لغو شد.",
+      mainMenu()
+    );
   }
 
   const state = await getState(pool, userId);
@@ -1068,7 +1388,7 @@ async function handleMessage(pool, config, update, message) {
   }
 
   if (text) {
-    return sendMessage(config.token, userId, "برای شروع از منوی زیر استفاده کنید:", mainMenu());
+    return handleUserMenu(pool, config.token, userId, text);
   }
 }
 
@@ -1091,7 +1411,8 @@ async function handleChannelPost(config, channelPost) {
     `📡 پیام کانال دریافت شد.\n\n` +
     `نام کانال: ${title}\n` +
     `شناسه کانال:\n${chatId}\n\n` +
-    `برای تنظیم کانال گزارش، این شناسه را در متغیر BALE_REPORT_CHANNEL_ID در Render قرار بده.`
+    `این شناسه را در متغیر BALE_REPORT_CHANNEL_ID در Render قرار دهید.`,
+    ownerMenu()
   );
 }
 
@@ -1107,20 +1428,35 @@ export function createBaleRouter({ ownerSecret, pool }) {
   router.post("/api/owner/bale/status", async (req, res) => {
     try {
       if (!safeCompare(req.headers["x-owner-secret"], ownerSecret)) {
-        return res.status(403).json({ ok: false, error: "دسترسی غیرمجاز" });
+        return res.status(403).json({
+          ok: false,
+          error: "دسترسی غیرمجاز"
+        });
       }
 
       const me = await baleRequest(config.token, "getMe");
-      res.json({ ok: true, connected: true, bot: me });
+
+      res.json({
+        ok: true,
+        connected: true,
+        bot: me
+      });
     } catch (error) {
-      res.status(500).json({ ok: false, connected: false, error: error.message });
+      res.status(500).json({
+        ok: false,
+        connected: false,
+        error: error.message
+      });
     }
   });
 
   router.post("/api/owner/bale/connect", async (req, res) => {
     try {
       if (!safeCompare(req.headers["x-owner-secret"], ownerSecret)) {
-        return res.status(403).json({ ok: false, error: "دسترسی غیرمجاز" });
+        return res.status(403).json({
+          ok: false,
+          error: "دسترسی غیرمجاز"
+        });
       }
 
       await dbReady;
@@ -1133,22 +1469,39 @@ export function createBaleRouter({ ownerSecret, pool }) {
         url: webhookUrl
       });
 
-      res.json({ ok: true, result, webhookUrl });
+      res.json({
+        ok: true,
+        result,
+        webhookUrl
+      });
     } catch (error) {
-      res.status(500).json({ ok: false, error: error.message });
+      res.status(500).json({
+        ok: false,
+        error: error.message
+      });
     }
   });
 
   router.post("/api/owner/bale/disconnect", async (req, res) => {
     try {
       if (!safeCompare(req.headers["x-owner-secret"], ownerSecret)) {
-        return res.status(403).json({ ok: false, error: "دسترسی غیرمجاز" });
+        return res.status(403).json({
+          ok: false,
+          error: "دسترسی غیرمجاز"
+        });
       }
 
       const result = await baleRequest(config.token, "deleteWebhook", {});
-      res.json({ ok: true, result });
+
+      res.json({
+        ok: true,
+        result
+      });
     } catch (error) {
-      res.status(500).json({ ok: false, error: error.message });
+      res.status(500).json({
+        ok: false,
+        error: error.message
+      });
     }
   });
 
@@ -1157,6 +1510,7 @@ export function createBaleRouter({ ownerSecret, pool }) {
       return res.status(403).json({ ok: false });
     }
 
+    // پاسخ سریع به وب‌هوک
     res.status(200).json({ ok: true });
 
     try {
@@ -1174,15 +1528,19 @@ export function createBaleRouter({ ownerSecret, pool }) {
         return;
       }
 
+      // سازگاری با دکمه‌های شیشه‌ای قدیمی
       if (update.callback_query) {
-        const callback = update.callback_query;
-        const senderId = String(callback.from?.id || "");
+        console.log(
+          "Old inline callback received:",
+          update.callback_query.data
+        );
 
-        if (senderId === String(config.ownerId)) {
-          await handleOwnerCallback(pool, config.token, config, callback);
-        } else {
-          await handleUserCallback(pool, config.token, config, callback);
-        }
+        await sendMessage(
+          config.token,
+          config.ownerId,
+          "این منو قدیمی است. لطفاً دستور /start را ارسال کنید تا کیبورد جدید نمایش داده شود.",
+          ownerMenu()
+        );
       }
     } catch (error) {
       console.error("Bale webhook processing error:", error);
