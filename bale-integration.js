@@ -11,11 +11,20 @@ const BUTTONS = {
   HELP: "📌 راهنمای خرید",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
+
   SCHOOLS: "🏫 مدارس",
   USERS: "👥 کاربران",
   PAYMENTS: "🛒 درخواست‌های خرید",
   RENEWALS: "🔄 درخواست‌های تمدید",
   DELETE_ADMIN: "🗑 حذف مدیر",
+
+  REQUIRED_CHANNELS: "📢 عضویت اجباری",
+  ADD_REQUIRED_CHANNEL: "➕ افزودن کانال",
+  LIST_REQUIRED_CHANNELS: "📋 فهرست کانال‌ها",
+  REMOVE_REQUIRED_CHANNEL: "🗑 حذف کانال",
+  TOGGLE_REQUIRED_CHANNELS: "🔄 روشن/خاموش عضویت اجباری",
+  CHECK_MEMBERSHIP: "✅ عضو شدم / بررسی عضویت",
+
   CONFIRM_DELETE: "⚠️ بله، حذف شود",
   BROADCAST: "📢 پیام همگانی",
   SETTINGS: "⚙️ تنظیمات",
@@ -110,7 +119,6 @@ async function sendMessage(token, chatId, text, replyMarkup) {
 
 /*
  * ارسال پیام و تلاش برای سنجاق‌کردن آن
- * اگر سنجاق‌کردن ناموفق باشد، ارسال پیام و روند اصلی متوقف نمی‌شود.
  */
 async function sendAndPinMessage(token, chatId, text, replyMarkup) {
   const sentMessage = await sendMessage(
@@ -202,11 +210,51 @@ function ownerMenu() {
         { text: BUTTONS.DELETE_ADMIN }
       ],
       [
+        { text: BUTTONS.REQUIRED_CHANNELS }
+      ],
+      [
         { text: BUTTONS.MANAGER_PANEL }
       ],
       [
         { text: BUTTONS.BROADCAST },
         { text: BUTTONS.SETTINGS }
+      ]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+// منوی مدیریت عضویت اجباری
+function requiredChannelsMenu() {
+  return {
+    keyboard: [
+      [
+        { text: BUTTONS.ADD_REQUIRED_CHANNEL },
+        { text: BUTTONS.LIST_REQUIRED_CHANNELS }
+      ],
+      [
+        { text: BUTTONS.REMOVE_REQUIRED_CHANNEL }
+      ],
+      [
+        { text: BUTTONS.TOGGLE_REQUIRED_CHANNELS }
+      ],
+      [
+        { text: BUTTONS.BACK },
+        { text: BUTTONS.CANCEL }
+      ]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+// کیبورد بررسی عضویت کاربران
+function membershipMenu() {
+  return {
+    keyboard: [
+      [
+        { text: BUTTONS.CHECK_MEMBERSHIP }
       ]
     ],
     resize_keyboard: true,
@@ -301,6 +349,25 @@ async function createTables(pool) {
 
     CREATE INDEX IF NOT EXISTS idx_bale_requests_user
     ON bale_payment_requests(bale_user_id);
+
+    CREATE TABLE IF NOT EXISTS bale_required_channels (
+      id BIGSERIAL PRIMARY KEY,
+      channel_id TEXT UNIQUE NOT NULL,
+      invite_link TEXT NOT NULL,
+      title TEXT DEFAULT '',
+      active BOOLEAN DEFAULT TRUE,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS bale_bot_settings (
+      setting_key TEXT PRIMARY KEY,
+      setting_value TEXT NOT NULL,
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+
+    INSERT INTO bale_bot_settings(setting_key, setting_value)
+    VALUES('required_membership_enabled', 'true')
+    ON CONFLICT(setting_key) DO NOTHING;
   `);
 }
 
@@ -350,6 +417,195 @@ async function saveBotUser(pool, user) {
   );
 }
 
+// ---------------------------------------------
+// مدیریت عضویت اجباری
+// ---------------------------------------------
+
+async function isRequiredMembershipEnabled(pool) {
+  const result = await pool.query(
+    `SELECT setting_value
+     FROM bale_bot_settings
+     WHERE setting_key = 'required_membership_enabled'`
+  );
+
+  return result.rows[0]?.setting_value !== "false";
+}
+
+async function getRequiredChannels(pool) {
+  const result = await pool.query(
+    `SELECT id, channel_id, invite_link, title, active
+     FROM bale_required_channels
+     WHERE active = TRUE
+     ORDER BY id ASC`
+  );
+
+  return result.rows;
+}
+
+async function getAllRequiredChannels(pool) {
+  const result = await pool.query(
+    `SELECT id, channel_id, invite_link, title, active
+     FROM bale_required_channels
+     ORDER BY id ASC`
+  );
+
+  return result.rows;
+}
+
+async function checkUserMembership(pool, token, userId) {
+  const enabled = await isRequiredMembershipEnabled(pool);
+
+  if (!enabled) {
+    return {
+      allowed: true,
+      disabled: true,
+      missing: []
+    };
+  }
+
+  const channels = await getRequiredChannels(pool);
+
+  if (!channels.length) {
+    return {
+      allowed: true,
+      disabled: false,
+      missing: []
+    };
+  }
+
+  const missing = [];
+
+  for (const channel of channels) {
+    try {
+      const member = await baleRequest(
+        token,
+        "getChatMember",
+        {
+          chat_id: channel.channel_id,
+          user_id: Number(userId)
+        }
+      );
+
+      const status = member?.status;
+
+      const isMember =
+        status === "creator" ||
+        status === "administrator" ||
+        status === "member" ||
+        (status === "restricted" && member?.is_member === true);
+
+      if (!isMember) {
+        missing.push(channel);
+      }
+    } catch (error) {
+      console.error("Membership check failed:", {
+        userId: String(userId),
+        channelId: channel.channel_id,
+        error: error.message
+      });
+
+      return {
+        allowed: false,
+        technicalError: true,
+        error: error.message,
+        missing: [channel]
+      };
+    }
+  }
+
+  return {
+    allowed: missing.length === 0,
+    disabled: false,
+    missing
+  };
+}
+
+async function showMembershipPrompt(
+  pool,
+  token,
+  userId,
+  options = {}
+) {
+  const channels = await getRequiredChannels(pool);
+
+  if (!channels.length) {
+    return sendMessage(
+      token,
+      userId,
+      "در حال حاضر کانال اجباری فعالی ثبت نشده است.",
+      mainMenu()
+    );
+  }
+
+  let message =
+    "🔒 برای استفاده از قابلیت‌های ربات، ابتدا در کانال‌های زیر عضو شوید و سپس دکمه «عضو شدم / بررسی عضویت» را بزنید.\n\n";
+
+  for (let i = 0; i < channels.length; i++) {
+    const channel = channels[i];
+
+    message +=
+      `${i + 1}. ${channel.title || "کانال عضویت"}\n` +
+      `${channel.invite_link}\n\n`;
+  }
+
+  if (options.technicalError) {
+    message +=
+      "⚠️ در حال حاضر بررسی عضویت با خطا مواجه شده است. لطفاً کمی بعد دوباره امتحان کنید.\n\n";
+  } else if (options.notMember) {
+    message +=
+      "❌ هنوز در تمام کانال‌های اجباری عضو نشده‌اید.\n\n";
+  }
+
+  message +=
+    "پس از عضویت در همه کانال‌ها، دکمه زیر را بزنید تا عضویت شما بررسی شود.";
+
+  return sendMessage(
+    token,
+    userId,
+    message,
+    membershipMenu()
+  );
+}
+
+async function handleMembershipCheck(pool, token, userId) {
+  const result = await checkUserMembership(
+    pool,
+    token,
+    userId
+  );
+
+  if (result.technicalError) {
+    return showMembershipPrompt(
+      pool,
+      token,
+      userId,
+      { technicalError: true }
+    );
+  }
+
+  if (!result.allowed) {
+    return showMembershipPrompt(
+      pool,
+      token,
+      userId,
+      { notMember: true }
+    );
+  }
+
+  await clearState(pool, userId);
+
+  return sendMessage(
+    token,
+    userId,
+    "✅ عضویت شما در تمام کانال‌ها تأیید شد.\n\nاکنون می‌توانید از امکانات ربات استفاده کنید.",
+    mainMenu()
+  );
+}
+
+// ---------------------------------------------
+// فاکتور و درخواست پرداخت
+// ---------------------------------------------
+
 async function getInvoiceTemplate(pool) {
   const result = await pool.query(
     `SELECT chat_id, message_id
@@ -362,7 +618,6 @@ async function getInvoiceTemplate(pool) {
   return result.rows[0] || null;
 }
 
-// ارسال فاکتور برای مدیر
 async function sendInvoiceToUser(pool, token, userId, requestId) {
   const template = await getInvoiceTemplate(pool);
 
@@ -421,7 +676,6 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
   }
 }
 
-// ارسال فاکتور آزمایشی برای مالک
 async function sendTestInvoice(pool, token, ownerId) {
   const template = await getInvoiceTemplate(pool);
 
@@ -652,6 +906,8 @@ async function showUsers(pool, token, ownerId) {
 
 async function showSettings(pool, token, config) {
   const template = await getInvoiceTemplate(pool);
+  const requiredEnabled = await isRequiredMembershipEnabled(pool);
+  const channels = await getRequiredChannels(pool);
 
   await sendMessage(
     token,
@@ -659,13 +915,268 @@ async function showSettings(pool, token, config) {
     `⚙️ تنظیمات ربات\n\n` +
     `مبلغ اشتراک: ${PRICE_TOMAN.toLocaleString("en-US")} تومان\n` +
     `فاکتور ذخیره‌شده: ${template ? "✅ موجود" : "❌ ثبت نشده"}\n` +
-    `کانال گزارش: ${config.reportChannelId ? "✅ تنظیم شده" : "❌ تنظیم نشده"}\n\n` +
+    `کانال گزارش: ${config.reportChannelId ? "✅ تنظیم شده" : "❌ تنظیم نشده"}\n` +
+    `عضویت اجباری: ${requiredEnabled ? "✅ روشن" : "❌ خاموش"}\n` +
+    `تعداد کانال‌های فعال: ${channels.length}\n\n` +
     "برای ثبت فاکتور، فاکتور را از حساب مالک برای ربات بفرستید.",
     ownerMenu()
   );
 }
 
-// انتشار گزارش پرداخت تأییدشده در کانال
+// ---------------------------------------------
+// پنل مالک: مدیریت کانال‌های اجباری
+// ---------------------------------------------
+
+async function showRequiredChannelsPanel(pool, token, ownerId) {
+  const enabled = await isRequiredMembershipEnabled(pool);
+  const channels = await getAllRequiredChannels(pool);
+
+  return sendMessage(
+    token,
+    ownerId,
+    `📢 مدیریت عضویت اجباری\n\n` +
+    `وضعیت کلی: ${enabled ? "✅ روشن" : "❌ خاموش"}\n` +
+    `تعداد کانال‌های ثبت‌شده: ${channels.length}\n\n` +
+    "از دکمه‌های زیر برای مدیریت کانال‌ها استفاده کنید.",
+    requiredChannelsMenu()
+  );
+}
+
+async function startAddRequiredChannel(pool, token, ownerId) {
+  await setState(
+    pool,
+    ownerId,
+    "waiting_required_channel_id",
+    {}
+  );
+
+  return sendMessage(
+    token,
+    ownerId,
+    "➕ افزودن کانال عضویت اجباری\n\n" +
+    "شناسه عددی کانال را ارسال کنید.\n\n" +
+    "مثال: -1001234567890\n\n" +
+    "ربات باید در کانال دسترسی مدیریتی لازم را داشته باشد.",
+    requiredChannelsMenu()
+  );
+}
+
+async function saveRequiredChannelId(pool, token, ownerId, channelId) {
+  const value = String(channelId || "").trim();
+
+  if (!/^-?\d+$/.test(value)) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ شناسه کانال معتبر نیست.\nشناسه عددی کانال را دوباره ارسال کنید:",
+      requiredChannelsMenu()
+    );
+  }
+
+  await setState(
+    pool,
+    ownerId,
+    "waiting_required_channel_link",
+    { channelId: value }
+  );
+
+  return sendMessage(
+    token,
+    ownerId,
+    "حالا لینک عضویت کانال را ارسال کنید.\n\n" +
+    "مثال:\nhttps://ble.ir/channelname",
+    requiredChannelsMenu()
+  );
+}
+
+async function saveRequiredChannelLink(pool, token, ownerId, state, link) {
+  const value = String(link || "").trim();
+
+  if (!/^https?:\/\/\S+$/i.test(value)) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ لینک معتبر نیست. لطفاً لینک کامل کانال را با https:// ارسال کنید:",
+      requiredChannelsMenu()
+    );
+  }
+
+  const channelId = String(state.data?.channelId || "");
+
+  if (!channelId) {
+    await clearState(pool, ownerId);
+
+    return sendMessage(
+      token,
+      ownerId,
+      "اطلاعات کانال پیدا نشد. دوباره اقدام کنید.",
+      requiredChannelsMenu()
+    );
+  }
+
+  try {
+    const chat = await baleRequest(
+      process.env.BALE_BOT_TOKEN,
+      "getChat",
+      { chat_id: channelId }
+    );
+
+    const title = chat?.title || "";
+
+    await pool.query(
+      `INSERT INTO bale_required_channels
+        (channel_id, invite_link, title, active)
+       VALUES($1, $2, $3, TRUE)
+       ON CONFLICT(channel_id)
+       DO UPDATE SET
+         invite_link = EXCLUDED.invite_link,
+         title = EXCLUDED.title,
+         active = TRUE`,
+      [channelId, value, title]
+    );
+
+    await clearState(pool, ownerId);
+
+    return sendMessage(
+      process.env.BALE_BOT_TOKEN,
+      ownerId,
+      `✅ کانال با موفقیت ثبت شد.\n\n` +
+      `نام کانال: ${title || "بدون عنوان"}\n` +
+      `شناسه: ${channelId}\n` +
+      `لینک: ${value}\n\n` +
+      "از این پس عضویت در این کانال برای کاربران الزامی است.",
+      requiredChannelsMenu()
+    );
+  } catch (error) {
+    console.error("Add required channel error:", error);
+
+    return sendMessage(
+      process.env.BALE_BOT_TOKEN,
+      ownerId,
+      `❌ ثبت کانال ناموفق بود.\n\n${error.message}\n\n` +
+      "شناسه کانال را بررسی کنید و مطمئن شوید ربات به کانال دسترسی دارد.",
+      requiredChannelsMenu()
+    );
+  }
+}
+
+async function listRequiredChannels(pool, token, ownerId) {
+  const channels = await getAllRequiredChannels(pool);
+
+  if (!channels.length) {
+    return sendMessage(
+      token,
+      ownerId,
+      "هنوز هیچ کانالی ثبت نشده است.",
+      requiredChannelsMenu()
+    );
+  }
+
+  let message = "📋 فهرست کانال‌های عضویت اجباری\n\n";
+
+  for (const channel of channels) {
+    message +=
+      `شناسه داخلی: ${channel.id}\n` +
+      `نام: ${channel.title || "بدون عنوان"}\n` +
+      `شناسه کانال: ${channel.channel_id}\n` +
+      `لینک: ${channel.invite_link}\n` +
+      `وضعیت: ${channel.active ? "فعال" : "غیرفعال"}\n` +
+      "----------------------\n";
+  }
+
+  return sendMessage(
+    token,
+    ownerId,
+    message,
+    requiredChannelsMenu()
+  );
+}
+
+async function startRemoveRequiredChannel(pool, token, ownerId) {
+  await setState(
+    pool,
+    ownerId,
+    "waiting_remove_required_channel",
+    {}
+  );
+
+  return sendMessage(
+    token,
+    ownerId,
+    "🗑 حذف کانال عضویت اجباری\n\n" +
+    "شناسه داخلی کانال را از فهرست کانال‌ها ارسال کنید.\n\n" +
+    "برای لغو، دکمه لغو عملیات را بزنید.",
+    requiredChannelsMenu()
+  );
+}
+
+async function removeRequiredChannel(pool, token, ownerId, text) {
+  const id = Number(String(text || "").trim());
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ شناسه داخلی معتبر نیست. دوباره وارد کنید:",
+      requiredChannelsMenu()
+    );
+  }
+
+  const result = await pool.query(
+    `DELETE FROM bale_required_channels
+     WHERE id = $1
+     RETURNING title, channel_id`,
+    [id]
+  );
+
+  await clearState(pool, ownerId);
+
+  if (!result.rows.length) {
+    return sendMessage(
+      token,
+      ownerId,
+      "❌ کانالی با این شناسه داخلی پیدا نشد.",
+      requiredChannelsMenu()
+    );
+  }
+
+  return sendMessage(
+    token,
+    ownerId,
+    `✅ کانال حذف شد.\n\n` +
+    `نام: ${result.rows[0].title || "بدون عنوان"}\n` +
+    `شناسه کانال: ${result.rows[0].channel_id}`,
+    requiredChannelsMenu()
+  );
+}
+
+async function toggleRequiredMembership(pool, token, ownerId) {
+  const current = await isRequiredMembershipEnabled(pool);
+  const next = !current;
+
+  await pool.query(
+    `INSERT INTO bale_bot_settings
+      (setting_key, setting_value, updated_at)
+     VALUES('required_membership_enabled', $1, NOW())
+     ON CONFLICT(setting_key)
+     DO UPDATE SET
+       setting_value = EXCLUDED.setting_value,
+       updated_at = NOW()`,
+    [next ? "true" : "false"]
+  );
+
+  return sendMessage(
+    token,
+    ownerId,
+    `✅ عضویت اجباری ${next ? "روشن" : "خاموش"} شد.`,
+    requiredChannelsMenu()
+  );
+}
+
+// ---------------------------------------------
+// گزارش پرداخت و تأیید درخواست
+// ---------------------------------------------
+
 async function publishReport(token, config, request, admin) {
   if (!config.reportChannelId) {
     console.log("Report channel is not configured.");
@@ -805,7 +1316,6 @@ async function approveRequest(pool, token, config, requestId) {
     : "ثبت نشده";
 
   if (request.request_type === "buy") {
-    // ارسال پیام تأیید خرید و تلاش برای سنجاق‌کردن آن
     await sendAndPinMessage(
       token,
       request.bale_user_id,
@@ -829,7 +1339,6 @@ async function approveRequest(pool, token, config, requestId) {
       ownerMenu()
     );
   } else {
-    // ارسال پیام تأیید تمدید و تلاش برای سنجاق‌کردن آن
     await sendAndPinMessage(
       token,
       request.bale_user_id,
@@ -916,7 +1425,10 @@ async function showRequestDetail(pool, token, ownerId, id) {
   );
 }
 
-// شروع فرآیند حذف مدیر
+// ---------------------------------------------
+// حذف مدیر
+// ---------------------------------------------
+
 async function startDeleteAdmin(pool, token, ownerId) {
   await setState(pool, ownerId, "waiting_delete_admin_lookup", {});
 
@@ -930,7 +1442,6 @@ async function startDeleteAdmin(pool, token, ownerId) {
   );
 }
 
-// جست‌وجوی مدیر برای حذف
 async function findAdminForDeletion(pool, token, ownerId, searchText) {
   const value = String(searchText || "").trim().replace(/^@/, "");
 
@@ -1001,7 +1512,6 @@ async function findAdminForDeletion(pool, token, ownerId, searchText) {
   );
 }
 
-// حذف نهایی مدیر پس از تأیید مالک
 async function confirmDeleteAdmin(pool, token, ownerId, state) {
   const adminId = Number(state.data?.adminId);
 
@@ -1047,6 +1557,10 @@ async function confirmDeleteAdmin(pool, token, ownerId, state) {
     ownerMenu()
   );
 }
+
+// ---------------------------------------------
+// دستورات پنل مالک
+// ---------------------------------------------
 
 async function handleOwnerCommand(pool, token, config, text, userId) {
   if (
@@ -1096,6 +1610,27 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
 
   if (text === BUTTONS.DELETE_ADMIN || text === "/deleteadmin") {
     return startDeleteAdmin(pool, token, userId);
+  }
+
+  if (text === BUTTONS.REQUIRED_CHANNELS) {
+    await clearState(pool, userId);
+    return showRequiredChannelsPanel(pool, token, userId);
+  }
+
+  if (text === BUTTONS.ADD_REQUIRED_CHANNEL) {
+    return startAddRequiredChannel(pool, token, userId);
+  }
+
+  if (text === BUTTONS.LIST_REQUIRED_CHANNELS) {
+    return listRequiredChannels(pool, token, userId);
+  }
+
+  if (text === BUTTONS.REMOVE_REQUIRED_CHANNEL) {
+    return startRemoveRequiredChannel(pool, token, userId);
+  }
+
+  if (text === BUTTONS.TOGGLE_REQUIRED_CHANNELS) {
+    return toggleRequiredMembership(pool, token, userId);
   }
 
   if (text === BUTTONS.SETTINGS || text === "/settings") {
@@ -1188,6 +1723,10 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
   }
 }
 
+// ---------------------------------------------
+// منوی کاربران
+// ---------------------------------------------
+
 async function handleUserMenu(pool, token, userId, text) {
   if (text === BUTTONS.HELP || text === "/help") {
     return sendMessage(
@@ -1226,6 +1765,10 @@ async function handleUserMenu(pool, token, userId, text) {
     );
   }
 }
+
+// ---------------------------------------------
+// رسید پرداخت
+// ---------------------------------------------
 
 async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
@@ -1301,6 +1844,10 @@ async function handleReceipt(pool, token, config, message, state) {
   );
 }
 
+// ---------------------------------------------
+// پیام همگانی
+// ---------------------------------------------
+
 async function handleBroadcast(pool, token, config, message) {
   const ownerId = String(message.from.id);
 
@@ -1337,6 +1884,10 @@ async function handleBroadcast(pool, token, config, message) {
   );
 }
 
+// ---------------------------------------------
+// مدیریت ورودی‌های متنی و وضعیت‌ها
+// ---------------------------------------------
+
 async function handleTextState(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const text = String(message.text || "").trim();
@@ -1353,7 +1904,36 @@ async function handleTextState(pool, token, config, message, state) {
     return handleBroadcast(pool, token, config, message);
   }
 
-  // دریافت شناسه یا نام کاربری مدیر برای حذف
+  if (state.state === "waiting_required_channel_id") {
+    if (userId !== String(config.ownerId)) {
+      return clearState(pool, userId);
+    }
+
+    return saveRequiredChannelId(pool, token, userId, text);
+  }
+
+  if (state.state === "waiting_required_channel_link") {
+    if (userId !== String(config.ownerId)) {
+      return clearState(pool, userId);
+    }
+
+    return saveRequiredChannelLink(
+      pool,
+      token,
+      userId,
+      state,
+      text
+    );
+  }
+
+  if (state.state === "waiting_remove_required_channel") {
+    if (userId !== String(config.ownerId)) {
+      return clearState(pool, userId);
+    }
+
+    return removeRequiredChannel(pool, token, userId, text);
+  }
+
   if (state.state === "waiting_delete_admin_lookup") {
     if (userId !== String(config.ownerId)) {
       return clearState(pool, userId);
@@ -1367,7 +1947,6 @@ async function handleTextState(pool, token, config, message, state) {
     );
   }
 
-  // تأیید حذف مدیر
   if (state.state === "confirm_delete_admin") {
     if (userId !== String(config.ownerId)) {
       return clearState(pool, userId);
@@ -1390,7 +1969,6 @@ async function handleTextState(pool, token, config, message, state) {
     );
   }
 
-  // آزمایش خرید مدیر توسط مالک
   if (state.state === "owner_test_school_name") {
     if (text.length < 2 || text.length > 255) {
       return sendMessage(
@@ -1569,7 +2147,10 @@ async function handleTextState(pool, token, config, message, state) {
   }
 }
 
+// ---------------------------------------------
 // ذخیره فاکتور مالک
+// ---------------------------------------------
+
 async function captureOwnerInvoice(pool, config, update, message) {
   if (String(message.from?.id) !== String(config.ownerId)) {
     return false;
@@ -1614,6 +2195,10 @@ async function captureOwnerInvoice(pool, config, update, message) {
   return true;
 }
 
+// ---------------------------------------------
+// پردازش پیام‌های کاربران
+// ---------------------------------------------
+
 async function handleMessage(pool, config, update, message) {
   if (!message?.from || !message?.chat) {
     return;
@@ -1633,7 +2218,7 @@ async function handleMessage(pool, config, update, message) {
 
   const text = String(message.text || "").trim();
 
-  // دستورات مالک
+  // مالک از عضویت اجباری مستثنا است.
   if (userId === String(config.ownerId)) {
     if (text === "/cancel" || text === BUTTONS.CANCEL) {
       await clearState(pool, userId);
@@ -1754,7 +2339,12 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
-      text === BUTTONS.MANAGER_PANEL
+      text === BUTTONS.MANAGER_PANEL ||
+      text === BUTTONS.REQUIRED_CHANNELS ||
+      text === BUTTONS.ADD_REQUIRED_CHANNEL ||
+      text === BUTTONS.LIST_REQUIRED_CHANNELS ||
+      text === BUTTONS.REMOVE_REQUIRED_CHANNEL ||
+      text === BUTTONS.TOGGLE_REQUIRED_CHANNELS
     ) {
       return handleOwnerCommand(
         pool,
@@ -1778,6 +2368,51 @@ async function handleMessage(pool, config, update, message) {
     }
 
     return;
+  }
+
+  // از این قسمت به بعد تمام کاربران عادی باید عضویت داشته باشند.
+  const membershipEnabled = await isRequiredMembershipEnabled(pool);
+  const requiredChannels = await getRequiredChannels(pool);
+
+  if (
+    membershipEnabled &&
+    requiredChannels.length > 0
+  ) {
+    if (text === BUTTONS.CHECK_MEMBERSHIP) {
+      return handleMembershipCheck(
+        pool,
+        config.token,
+        userId
+      );
+    }
+
+    const membership = await checkUserMembership(
+      pool,
+      config.token,
+      userId
+    );
+
+    if (membership.technicalError) {
+      return showMembershipPrompt(
+        pool,
+        config.token,
+        userId,
+        { technicalError: true }
+      );
+    }
+
+    if (!membership.allowed) {
+      // وضعیت قبلی کاربر پاک می‌شود تا پس از خروج از کانال
+      // نتواند ادامه عملیات قبلی را بدون عضویت انجام دهد.
+      await clearState(pool, userId);
+
+      return showMembershipPrompt(
+        pool,
+        config.token,
+        userId,
+        { notMember: true }
+      );
+    }
   }
 
   // شروع ربات برای کاربران
@@ -1827,7 +2462,10 @@ async function handleMessage(pool, config, update, message) {
   }
 }
 
-// دریافت پیام کانال و اعلام شناسه کانال به مالک
+// ---------------------------------------------
+// دریافت پیام کانال و اعلام شناسه به مالک
+// ---------------------------------------------
+
 async function handleChannelPost(config, channelPost) {
   if (!channelPost?.chat?.id) {
     return;
@@ -1848,10 +2486,14 @@ async function handleChannelPost(config, channelPost) {
     `📡 پیام کانال دریافت شد.\n\n` +
     `نام کانال: ${title}\n` +
     `شناسه کانال:\n${chatId}\n\n` +
-    `این شناسه را در متغیر BALE_REPORT_CHANNEL_ID در Render قرار دهید.`,
+    `این شناسه را می‌توانید در بخش عضویت اجباری ثبت کنید.`,
     ownerMenu()
   );
 }
+
+// ---------------------------------------------
+// ساخت Router
+// ---------------------------------------------
 
 export function createBaleRouter({ ownerSecret, pool }) {
   if (!pool) {
