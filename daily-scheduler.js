@@ -1,0 +1,240 @@
+
+// daily-scheduler.js
+// زمان‌بند اعلان‌ها و گزارش‌های دستیار روزانه
+
+function getLocalDateTime(timeZone) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(
+    parts.map(part => [part.type, part.value])
+  );
+
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    time: `${values.hour}:${values.minute}`
+  };
+}
+
+function safeTimeZone(value) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
+    return value;
+  } catch {
+    return "Asia/Tehran";
+  }
+}
+
+function logError(label, error) {
+  console.error(`[DailyScheduler] ${label}:`, error?.message || error);
+}
+
+/**
+ * sendMessage:
+ * async (baleChatId, text) => {}
+ *
+ * resolveBaleUserId:
+ * async ({ userId, schoolId, role }) => baleChatId | null
+ *
+ * buildDigest:
+ * async ({ pool, userId, schoolId, role, type, date }) => messageText
+ */
+
+export function startDailyScheduler({
+  pool,
+  sendMessage,
+  resolveBaleUserId,
+  buildDigest,
+  intervalMs = 60_000
+}) {
+  if (!pool) throw new Error("pool برای زمان‌بند الزامی است.");
+  if (typeof sendMessage !== "function") {
+    throw new Error("تابع sendMessage تنظیم نشده است.");
+  }
+  if (typeof resolveBaleUserId !== "function") {
+    throw new Error("تابع resolveBaleUserId تنظیم نشده است.");
+  }
+  if (typeof buildDigest !== "function") {
+    throw new Error("تابع buildDigest تنظیم نشده است.");
+  }
+
+  let stopped = false;
+  let running = false;
+  let timer = null;
+
+  async function sendDueNotifications() {
+    // ابتدا اعلان‌های سررسیدشده به‌صورت اتمیک انتخاب و علامت‌گذاری می‌شوند.
+    const claimed = await pool.query(`
+      WITH due AS (
+        SELECT id
+        FROM bale_notifications
+        WHERE status = 'pending'
+          AND scheduled_at IS NOT NULL
+          AND scheduled_at <= NOW()
+        ORDER BY scheduled_at ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT 50
+      )
+      UPDATE bale_notifications n
+      SET status = 'sent',
+          sent_at = NOW()
+      FROM due
+      WHERE n.id = due.id
+      RETURNING n.*
+    `);
+
+    for (const notification of claimed.rows) {
+      try {
+        const chatId = await resolveBaleUserId({
+          userId: notification.user_id,
+          schoolId: notification.school_id,
+          role: notification.role
+        });
+
+        if (!chatId) {
+          throw new Error("شناسه گفت‌وگوی بله کاربر پیدا نشد.");
+        }
+
+        const message =
+          `🔔 ${notification.title}\n\n${notification.message}`;
+
+        await sendMessage(chatId, message);
+      } catch (error) {
+        logError(`ارسال اعلان ${notification.id}`, error);
+
+        await pool.query(
+          `UPDATE bale_notifications
+              SET status = 'failed'
+            WHERE id = $1`,
+          [notification.id]
+        );
+      }
+    }
+  }
+
+  async function sendDigestForUser(user, type, date) {
+    const timeZone = safeTimeZone(user.timezone);
+    const local = getLocalDateTime(timeZone);
+
+    const enabledKey = {
+      morning: "morning_enabled",
+      reminder: "reminder_enabled",
+      evening: "evening_enabled"
+    }[type];
+
+    const timeKey = {
+      morning: "morning_time",
+      reminder: "reminder_time",
+      evening: "evening_time"
+    }[type];
+
+    if (!user[enabledKey]) return;
+    if (user[timeKey]?.slice(0, 5) !== local.time) return;
+
+    const inserted = await pool.query(
+      `INSERT INTO bale_daily_digest_log
+        (school_id, user_id, digest_date, digest_type)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (school_id, user_id, digest_date, digest_type)
+       DO NOTHING
+       RETURNING id`,
+      [user.school_id, user.user_id, local.date, type]
+    );
+
+    if (!inserted.rows.length) return;
+
+    try {
+      const chatId = await resolveBaleUserId({
+        userId: user.user_id,
+        schoolId: user.school_id,
+        role: user.role
+      });
+
+      if (!chatId) {
+        throw new Error("شناسه گفت‌وگوی بله پیدا نشد.");
+      }
+
+      const message = await buildDigest({
+        pool,
+        userId: user.user_id,
+        schoolId: user.school_id,
+        role: user.role,
+        type,
+        date: local.date
+      });
+
+      if (message) {
+        await sendMessage(chatId, message);
+      }
+    } catch (error) {
+      logError(`گزارش ${type} برای ${user.user_id}`, error);
+
+      // در صورت خطا امکان تلاش مجدد در اجرای بعدی وجود داشته باشد.
+      await pool.query(
+        `DELETE FROM bale_daily_digest_log
+          WHERE id = $1`,
+        [inserted.rows[0].id]
+      );
+    }
+  }
+
+  async function sendDailyDigests() {
+    const result = await pool.query(`
+      SELECT school_id, user_id, role,
+             morning_enabled, reminder_enabled, evening_enabled,
+             morning_time, reminder_time, evening_time, timezone
+      FROM bale_user_preferences
+    `);
+
+    for (const user of result.rows) {
+      if (stopped) return;
+
+      for (const type of ["morning", "reminder", "evening"]) {
+        await sendDigestForUser(
+          user,
+          type,
+          getLocalDateTime(safeTimeZone(user.timezone)).date
+        );
+      }
+    }
+  }
+
+  async function runOnce() {
+    if (stopped || running) return;
+
+    running = true;
+
+    try {
+      await sendDueNotifications();
+      await sendDailyDigests();
+    } catch (error) {
+      logError("اجرای زمان‌بند", error);
+    } finally {
+      running = false;
+    }
+  }
+
+  timer = setInterval(runOnce, intervalMs);
+
+  // اجرای اولیه بدون انتظار برای اولین بازه زمانی
+  runOnce().catch(error => logError("اجرای اولیه", error));
+
+  return {
+    stop() {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+
+    async runNow() {
+      await runOnce();
+    }
+  };
+}
