@@ -2,73 +2,13 @@
 import express from "express";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
-import {
-  createDailyTask,
-  getDailyTasks,
-  completeDailyTask,
-  getDailyDashboard,
-  getNotifications,
-  markNotificationRead,
-  getUserPreferences,
-  updateUserPreferences
-} from "./daily-assistant.js";
-import {
-  getClassSchedule,
-  getCalendarEvents,
-  saveCalendarEvent,
-  getAttendanceReminderSettings,
-  updateAttendanceReminderSettings,
-  getSchoolReport,
-  getTeacherPerformanceReport,
-  getDailyWorkspace,
-  broadcastSchoolNotification,
-  getSmartDailySummary
-} from "./daily-assistant-extended.js";
 
 const PRICE_TOMAN = 150000;
-const PASSWORD_ENCRYPTION_KEY = crypto.createHash("sha256")
-  .update(process.env.PASSWORD_ENCRYPTION_KEY || process.env.JWT_SECRET || "change-this-secret")
-  .digest();
-
-function encryptStoredPassword(value) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", PASSWORD_ENCRYPTION_KEY, iv);
-  const encrypted = Buffer.concat([cipher.update(String(value), "utf8"), cipher.final()]);
-  return `${iv.toString("hex")}.${cipher.getAuthTag().toString("hex")}.${encrypted.toString("hex")}`;
-}
-
-function decryptStoredPassword(value) {
-  if (!value) return null;
-  try {
-    const [ivHex, tagHex, dataHex] = String(value).split(".");
-    if (!ivHex || !tagHex || !dataHex) return null;
-    const decipher = crypto.createDecipheriv("aes-256-gcm", PASSWORD_ENCRYPTION_KEY, Buffer.from(ivHex, "hex"));
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    return Buffer.concat([
-      decipher.update(Buffer.from(dataHex, "hex")),
-      decipher.final()
-    ]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
 
 const BUTTONS = {
   BUY: "🛒 خرید اشتراک",
   RENEW: "🔄 تمدید اشتراک",
-  CONNECT_ADMIN: "🔗 اتصال ربات به حساب مدیر",
-  CONNECT_TEACHER: "👨‍🏫 اتصال ربات به حساب معلم",
-  CONNECT_CANCEL: "❌ انصراف از اتصال",
-  SELECT_ADMIN_ROLE: "👑 ورود با نقش مدیر",
-  SELECT_TEACHER_ROLE: "👨‍🏫 ورود با نقش معلم",
   HELP: "📌 راهنمای خرید",
-  MORE_FEATURES: "💡 یه قابلیت هم تو پیشنهاد بده",
-  FEEDBACK: "📨 ثبت گزارش، مشکل یا پیشنهاد",
-  FEEDBACK_BUG: "🐞 گزارش خطا",
-  FEEDBACK_PROBLEM: "⚠️ گزارش مشکل",
-  FEEDBACK_SUGGESTION: "💡 پیشنهاد قابلیت",
-  FEEDBACK_OTHER: "📝 سایر موارد",
-  OWNER_REPORTS: "📬 گزارش‌های کاربران",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
 
@@ -88,33 +28,7 @@ const BUTTONS = {
   BROADCAST: "📢 پیام همگانی",
   SETTINGS: "⚙️ تنظیمات",
   BACK: "🔙 بازگشت به منوی مالک",
-  CANCEL: "❌ لغو عملیات",
-
-  DAILY_WORKSPACE: "🗂 میز کار",
-  DAILY_CALENDAR: "🗓 تقویم مدرسه",
-  DAILY_CALENDAR_WEEK: "📅 مناسبت‌های هفته اخیر",
-  DAILY_CALENDAR_MONTH: "🗓 مناسبت‌های ماه اخیر",
-  DAILY_TASKS: "📌 وظایف",
-  DAILY_SCHEDULE: "📚 برنامه کلاسی",
-  DAILY_REPORTS: "📊 گزارش‌ها",
-  DAILY_SETTINGS: "⚙️ تنظیمات و یادآوری‌ها",
-  DAILY_ANNOUNCEMENTS: "📣 اعلام‌ها",
-  MANAGE_TEACHERS: "👨‍🏫 مدیریت معلمان",
-  ADD_TEACHER: "➕ افزودن معلم",
-  LIST_TEACHERS: "📋 فهرست معلمان",
-  DISABLE_TEACHER: "⛔ غیرفعال‌کردن معلم",
-  ENABLE_TEACHER: "✅ فعال‌کردن معلم",
-  TEACHER_MENU_BACK: "🔙 بازگشت از مدیریت معلمان",
-  DAILY_LINK: "🔗 اتصال بله",
-  DAILY_HELP: "❔ راهنما",
-  DAILY_ADD_TASK: "➕ ثبت وظیفه",
-  DAILY_ADD_EVENT: "➕ ثبت رویداد",
-  DAILY_SEND_ANNOUNCEMENT: "📢 ارسال اعلام مدرسه",
-  DAILY_TOGGLE_MORNING: "🌅 تغییر خلاصه صبح",
-  DAILY_TOGGLE_REMINDER: "⏰ تغییر یادآوری‌ها",
-  DAILY_TOGGLE_EVENING: "🌙 تغییر خلاصه پایان روز",
-  DAILY_TOGGLE_ATTENDANCE: "📝 تغییر یادآور حضور و غیاب",
-  DAILY_BACK: "🔙 منوی دستیار روزانه"
+  CANCEL: "❌ لغو عملیات"
 };
 
 const MEMBERSHIP_CALLBACK = "check_membership";
@@ -133,8 +47,7 @@ function getConfig() {
     webhookBaseUrl:
       process.env.BALE_WEBHOOK_BASE_URL ||
       "https://madrase-man.onrender.com",
-    reportChannelId: process.env.BALE_REPORT_CHANNEL_ID || "",
-    moreFeaturesUrl: process.env.BALE_MORE_FEATURES_URL || ""
+    reportChannelId: process.env.BALE_REPORT_CHANNEL_ID || ""
   };
 
   if (!config.token) {
@@ -262,94 +175,27 @@ async function forwardMessage(token, chatId, fromChatId, messageId) {
   return baleRequest(token, "forwardMessage", payload);
 }
 
-// وضعیت خرید هر کاربر از دیتابیس خوانده می‌شود تا با پاک‌شدن تاریخچه چت نیز باقی بماند.
-async function getUserPurchaseState(pool, userId) {
-  const result = await pool.query(
-    `SELECT
-       EXISTS (
-         SELECT 1 FROM bale_payment_requests
-         WHERE bale_user_id = $1
-           AND request_type = 'buy'
-           AND (status = 'approved' OR admin_id IS NOT NULL)
-       ) AS has_purchased,
-       EXISTS (
-         SELECT 1 FROM bale_payment_requests
-         WHERE bale_user_id = $1
-           AND request_type = 'buy'
-           AND status IN ('awaiting_receipt', 'pending_review')
-       ) AS purchase_pending`,
-    [String(userId)]
-  );
-  return {
-    hasPurchased: Boolean(result.rows[0]?.has_purchased),
-    purchasePending: Boolean(result.rows[0]?.purchase_pending)
-  };
-}
-
-function purchaseActionRows(purchaseState = {}) {
-  if (purchaseState.hasPurchased) return [[{ text: BUTTONS.RENEW }]];
-  if (purchaseState.purchasePending) return [];
-  return [[{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }]];
-}
-
-function buildPurchaseKeyboard(purchaseState = {}) {
-  return [
-    ...purchaseActionRows(purchaseState),
-    [{ text: BUTTONS.HELP }],
-    [{ text: BUTTONS.CANCEL }]
-  ];
-}
-
-// کیبورد خرید و تمدید؛ خرید برای خریدار تأییدشده دیگر نمایش داده نمی‌شود.
-function mainMenu(purchaseState = {}) {
-  return {
-    keyboard: buildPurchaseKeyboard(purchaseState),
-    resize_keyboard: true,
-    is_persistent: true
-  };
-}
-
-// منوی شروع و انتخاب نوع حساب برای اتصال ربات به همراه گزینه مناسب خرید/تمدید
-function accountConnectionMenu(purchaseState = {}) {
+// کیبورد مدیر
+function mainMenu() {
   return {
     keyboard: [
-      [{ text: BUTTONS.CONNECT_ADMIN }],
-      [{ text: BUTTONS.CONNECT_TEACHER }],
-      ...buildPurchaseKeyboard(purchaseState).filter(row =>
-        !row.some(button => button.text === BUTTONS.CANCEL)
-      )
+      [
+        { text: BUTTONS.BUY },
+        { text: BUTTONS.RENEW }
+      ],
+      [
+        { text: BUTTONS.HELP }
+      ],
+      [
+        { text: BUTTONS.CANCEL }
+      ]
     ],
     resize_keyboard: true,
     is_persistent: true
   };
 }
 
-function connectionInstruction(role) {
-  const accountTitle = role === "admin" ? "مدیر" : "معلم";
-  return (
-    `🔗 راهنمای اتصال ربات به حساب ${accountTitle}\n\n` +
-    "۱. از طریق اپلیکیشن وارد حساب خود شوید.\n" +
-    "۲. از قسمت بالا روی دکمه «دستیار روزانه» کلیک کنید تا پنل ربات باز شود.\n" +
-    "۳. از پنل بازشده روی دکمه «اتصال بله» کلیک کنید.\n" +
-    "۴. روی «تولید رمز ۶ رقمی» بزنید.\n" +
-    "۵. رمز تولیدشده را کپی کرده و همین‌جا در این چت ارسال کنید تا حساب شما متصل شود.\n\n" +
-    "⏳ توجه: رمز اتصال موقت است و پس از پایان اعتبار باید رمز تازه تولید کنید.\n" +
-    "برای لغو، دکمه «انصراف از اتصال» را بزنید.\n\n" +
-    "لطفاً اکنون رمز ۶ رقمی را ارسال کنید."
-  );
-}
-
 // کیبورد مالک
-async function sendInlineUtilityButtons(token, userId, config) {
-  const moreButton = config.moreFeaturesUrl
-    ? { text: BUTTONS.MORE_FEATURES, url: config.moreFeaturesUrl }
-    : { text: BUTTONS.MORE_FEATURES, callback_data: "more_features" };
-  return sendMessage(token, userId,
-    "برای دسترسی به بخش‌های تکمیلی و ثبت بازخورد از دکمه‌های شیشه‌ای زیر استفاده کنید:",
-    { inline_keyboard: [[moreButton], [{ text: BUTTONS.FEEDBACK, callback_data: "start_feedback" }]] }
-  );
-}
-
 function ownerMenu() {
   return {
     keyboard: [
@@ -363,9 +209,6 @@ function ownerMenu() {
       ],
       [
         { text: BUTTONS.DELETE_ADMIN }
-      ],
-      [
-        { text: BUTTONS.OWNER_REPORTS }
       ],
       [
         { text: BUTTONS.REQUIRED_CHANNELS }
@@ -473,560 +316,6 @@ function managerTestMenu() {
   };
 }
 
-// منوی کامل دستیار روزانه برای مدیر و معلمی که حساب سایت را به بله متصل کرده‌اند.
-function dailyAssistantMenu(role = "admin", purchaseState = {}) {
-  const keyboard = [
-    [{ text: BUTTONS.DAILY_WORKSPACE }, { text: BUTTONS.DAILY_CALENDAR }],
-    [{ text: BUTTONS.DAILY_TASKS }, { text: BUTTONS.DAILY_SCHEDULE }],
-    [{ text: BUTTONS.DAILY_REPORTS }, { text: BUTTONS.DAILY_SETTINGS }],
-    [{ text: BUTTONS.DAILY_ANNOUNCEMENTS }, { text: BUTTONS.DAILY_LINK }],
-    ...(role === "admin" ? [[{ text: BUTTONS.MANAGE_TEACHERS }]] : []),
-    [{ text: BUTTONS.DAILY_HELP }],
-    // دکمه‌های اتصال همیشه در کیبورد اصلی باقی می‌مانند تا کاربر بتواند
-    // نقش دوم را هم وصل کند؛ اتصال نقش موجود قطع نخواهد شد.
-    [{ text: BUTTONS.CONNECT_ADMIN }],
-    [{ text: BUTTONS.CONNECT_TEACHER }],
-    // انتخاب نقش فعال برای حساب‌هایی که هر دو نقش را متصل کرده‌اند.
-    [{ text: BUTTONS.SELECT_ADMIN_ROLE }, { text: BUTTONS.SELECT_TEACHER_ROLE }],
-    ...purchaseActionRows(purchaseState)
-  ];
-  if (role === "teacher") {
-    // سطح دسترسی هر عملیات در سرویس‌های اصلی کنترل می‌شود.
-  }
-  return { keyboard, resize_keyboard: true, is_persistent: true };
-}
-
-function dailySubMenu(role = "admin") {
-  return {
-    keyboard: [
-      [{ text: BUTTONS.DAILY_BACK }],
-      [{ text: BUTTONS.DAILY_HELP }]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
-  };
-}
-
-const DAILY_MENU_BUTTONS = new Set([
-  BUTTONS.DAILY_WORKSPACE, BUTTONS.DAILY_CALENDAR,
-  BUTTONS.DAILY_CALENDAR_WEEK, BUTTONS.DAILY_CALENDAR_MONTH, BUTTONS.DAILY_TASKS,
-  BUTTONS.DAILY_SCHEDULE, BUTTONS.DAILY_REPORTS, BUTTONS.DAILY_SETTINGS,
-  BUTTONS.DAILY_ANNOUNCEMENTS, BUTTONS.DAILY_LINK, BUTTONS.DAILY_HELP,
-  BUTTONS.DAILY_ADD_TASK, BUTTONS.DAILY_ADD_EVENT,
-  BUTTONS.DAILY_SEND_ANNOUNCEMENT, BUTTONS.MANAGE_TEACHERS,
-  BUTTONS.ADD_TEACHER, BUTTONS.LIST_TEACHERS, BUTTONS.DISABLE_TEACHER,
-  BUTTONS.ENABLE_TEACHER, BUTTONS.TEACHER_MENU_BACK,
-  BUTTONS.DAILY_TOGGLE_MORNING,
-  BUTTONS.DAILY_TOGGLE_REMINDER, BUTTONS.DAILY_TOGGLE_EVENING,
-  BUTTONS.DAILY_TOGGLE_ATTENDANCE, BUTTONS.DAILY_BACK
-]);
-
-function todayIso() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Tehran",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
-function formatPersianDate(value) {
-  const date = new Date(`${String(value).slice(0, 10)}T12:00:00Z`);
-  if (Number.isNaN(date.getTime())) return String(value || "تاریخ نامشخص");
-  return date.toLocaleDateString("fa-IR-u-ca-persian", {
-    timeZone: "Asia/Tehran",
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric"
-  });
-}
-
-function persianWeekday(day) {
-  return ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"][Number(day)] || "نامشخص";
-}
-
-function formatDateTime(value) {
-  if (!value) return "ثبت نشده";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
-}
-
-async function getBaleLinkedActors(pool, baleUserId) {
-  const result = await pool.query(
-    `SELECT school_id AS "schoolId", user_id AS "userId", role
-       FROM bale_account_links
-      WHERE bale_user_id=$1
-        AND (role='admin' OR EXISTS (
-          SELECT 1 FROM teachers t
-          WHERE t.id::text = bale_account_links.user_id
-            AND COALESCE(t.is_active, TRUE)=TRUE
-        ))
-      ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
-    [String(baleUserId)]
-  );
-  return result.rows
-    .filter(row => ["admin", "teacher"].includes(String(row.role).toLowerCase()))
-    .map(row => ({ schoolId: String(row.schoolId), userId: String(row.userId), role: String(row.role).toLowerCase() }));
-}
-
-async function getActiveBaleActor(pool, baleUserId, actors) {
-  if (!actors.length) return null;
-  const selected = await pool.query(
-    `SELECT role, school_id AS "schoolId", user_id AS "userId"
-       FROM bale_user_active_roles WHERE bale_user_id=$1 LIMIT 1`,
-    [String(baleUserId)]
-  );
-  if (selected.rows.length) {
-    const row = selected.rows[0];
-    const match = actors.find(actor => actor.role === row.role && actor.schoolId === String(row.schoolId) && actor.userId === String(row.userId));
-    if (match) return match;
-  }
-  return actors[0];
-}
-
-async function setActiveBaleActor(pool, baleUserId, actor) {
-  await pool.query(
-    `INSERT INTO bale_user_active_roles (bale_user_id, school_id, user_id, role, updated_at)
-     VALUES ($1,$2,$3,$4,NOW())
-     ON CONFLICT (bale_user_id) DO UPDATE SET
-       school_id=EXCLUDED.school_id, user_id=EXCLUDED.user_id,
-       role=EXCLUDED.role, updated_at=NOW()`,
-    [String(baleUserId), actor.schoolId, actor.userId, actor.role]
-  );
-}
-
-async function showDailyWorkspace(pool, token, userId, actor) {
-  const [workspace, dashboard, summary] = await Promise.all([
-    getDailyWorkspace(pool, actor),
-    getDailyDashboard(pool, actor),
-    getSmartDailySummary(pool, actor)
-  ]);
-  const pending = Number(dashboard.tasks?.pending || 0);
-  const unread = Number(dashboard.notifications?.unread || 0);
-  const schedule = (workspace.schedule || []).slice(0, 8).map(item =>
-    `• ${item.starts_at} تا ${item.ends_at} | ${item.subject || item.title} | ${item.class_name}`
-  ).join("\n") || "برای امروز برنامه کلاسی ثبت نشده است.";
-  const attendance = (workspace.attendance || []).filter(item => item.attendance_pending);
-  const insights = (summary.insights || []).map(item => `• ${item.title}: ${item.message}`).join("\n") || "موردی ثبت نشده است.";
-  return sendMessage(token, userId,
-    `🗂 میز کار روزانه\nتاریخ: ${workspace.date}\n\n` +
-    `📌 وظایف باز امروز: ${pending}\n🔔 اعلان‌های خوانده‌نشده: ${unread}\n` +
-    `📝 کلاس‌های دارای حضور و غیاب ناقص: ${attendance.length}\n\n` +
-    `📚 برنامه امروز:\n${schedule}\n\n` +
-    `💡 جمع‌بندی هوشمند:\n${insights}`,
-    dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-}
-
-async function showDailyTasks(pool, token, userId, actor) {
-  const tasks = await getDailyTasks(pool, actor, { date: todayIso() });
-  const lines = tasks.slice(0, 20).map(task =>
-    `${task.status === "completed" ? "✅" : "⏳"} #${task.id} ${task.title}${task.description ? `\n   ${task.description}` : ""}${task.status === "pending" ? `\n   تکمیل: /daily_done_${task.id}` : ""}`
-  );
-  return sendMessage(token, userId,
-    `📌 وظایف امروز\n\n${lines.join("\n\n") || "برای امروز وظیفه‌ای ثبت نشده است."}\n\nبرای ثبت وظیفه جدید، دکمه «ثبت وظیفه» را بزنید.`,
-    { keyboard: [[{ text: BUTTONS.DAILY_ADD_TASK }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true });
-}
-
-async function showDailyCalendar(pool, token, userId, actor) {
-  const today = todayIso();
-  const events = await getCalendarEvents(pool, actor, { from: today, to: today });
-  const lines = events.map(event =>
-    `• ${formatDateTime(event.starts_at)} | ${event.title}${event.class_name ? ` (${event.class_name})` : ""}${event.description ? `\n  ${event.description}` : ""}`
-  );
-  const keyboard = {
-    keyboard: [
-      [{ text: BUTTONS.DAILY_CALENDAR_WEEK }],
-      [{ text: BUTTONS.DAILY_CALENDAR_MONTH }],
-      ...(actor.role === "admin" ? [[{ text: BUTTONS.DAILY_ADD_EVENT }]] : []),
-      [{ text: BUTTONS.DAILY_BACK }]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
-  };
-  return sendMessage(token, userId,
-    `🗓 تقویم مدرسه\nامروز: ${formatPersianDate(today)}\nتاریخ میلادی: ${today}\n\n` +
-    `🎉 مناسبت‌ها و رویدادهای امروز:\n${lines.join("\n\n") || "برای امروز مناسبتی در تقویم مدرسه ثبت نشده است."}`,
-    keyboard);
-}
-
-async function showRecentCalendarEvents(pool, token, userId, actor, period) {
-  const today = todayIso();
-  const fromDate = new Date(`${today}T12:00:00Z`);
-  const days = period === "week" ? 6 : 29;
-  fromDate.setUTCDate(fromDate.getUTCDate() - days);
-  const from = fromDate.toISOString().slice(0, 10);
-  const events = await getCalendarEvents(pool, actor, { from, to: today });
-  const label = period === "week" ? "هفته اخیر" : "ماه اخیر";
-  const lines = events.map(event => {
-    const eventDate = new Date(event.starts_at).toLocaleDateString("fa-IR-u-ca-persian", {
-      timeZone: "Asia/Tehran", year: "numeric", month: "long", day: "numeric"
-    });
-    return `• ${eventDate} | ${formatDateTime(event.starts_at)} | ${event.title}${event.class_name ? ` (${event.class_name})` : ""}${event.description ? `\n  ${event.description}` : ""}`;
-  });
-  const keyboard = {
-    keyboard: [
-      [{ text: BUTTONS.DAILY_CALENDAR }],
-      [{ text: BUTTONS.DAILY_CALENDAR_WEEK }],
-      [{ text: BUTTONS.DAILY_CALENDAR_MONTH }],
-      ...(actor.role === "admin" ? [[{ text: BUTTONS.DAILY_ADD_EVENT }]] : []),
-      [{ text: BUTTONS.DAILY_BACK }]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
-  };
-  return sendMessage(token, userId,
-    `🗓 مناسبت‌ها و رویدادهای ${label}\nاز ${formatPersianDate(from)} تا ${formatPersianDate(today)}\n\n` +
-    `${lines.join("\n\n") || `در ${label} رویدادی در تقویم مدرسه ثبت نشده است.`}`,
-    keyboard);
-}
-
-async function showDailySchedule(pool, token, userId, actor) {
-  const weekday = new Date(`${todayIso()}T00:00:00Z`).getUTCDay();
-  const rows = await getClassSchedule(pool, actor, { weekday });
-  const lines = rows.map(row =>
-    `• ${row.starts_at} تا ${row.ends_at} | ${row.subject || row.title}\n  کلاس: ${row.class_name}${row.room ? ` | اتاق: ${row.room}` : ""}${actor.role === "admin" ? ` | معلم: ${row.teacher_name}` : ""}`
-  );
-  return sendMessage(token, userId,
-    `📚 برنامه کلاسی امروز (${persianWeekday(weekday)})\n\n${lines.join("\n\n") || "برای امروز برنامه‌ای ثبت نشده است."}`,
-    dailySubMenu(actor.role));
-}
-
-async function showDailyReports(pool, token, userId, actor) {
-  const report = await getSchoolReport(pool, actor, { period: "daily" });
-  let message = `📊 گزارش روزانه\nاز ${report.from} تا ${report.to}\n\n` +
-    `🏫 تعداد کلاس‌ها: ${report.overview.classes}\n👨‍🎓 تعداد دانش‌آموزان: ${report.overview.students}\n` +
-    `📝 رکوردهای حضور و غیاب: ${report.overview.attendanceRecords}\n` +
-    `📈 نرخ حضور ثبت‌شده: ${report.overview.attendanceRate == null ? "اطلاعات کافی نیست" : `${report.overview.attendanceRate}%`}\n` +
-    `📚 تکالیف ایجادشده: ${report.overview.assignmentsCreated}\n` +
-    `⭐ میانگین نمرات: ${report.overview.averageGrade == null ? "اطلاعات کافی نیست" : report.overview.averageGrade}`;
-  if (actor.role === "admin") {
-    const performance = await getTeacherPerformanceReport(pool, actor, { period: "monthly" });
-    const teachers = performance.teachers.slice(0, 10).map(item =>
-      `• ${item.teacher_name}: ${item.classes_count} کلاس، ${item.students_count} دانش‌آموز، ${item.daily_activities} فعالیت`
-    ).join("\n");
-    message += `\n\n👩‍🏫 عملکرد معلمان در ماه جاری:\n${teachers || "اطلاعاتی ثبت نشده است."}`;
-  }
-  return sendMessage(token, userId, message, dailySubMenu(actor.role));
-}
-
-async function showDailySettings(pool, token, userId, actor) {
-  const prefs = await getUserPreferences(pool, actor);
-  let message = `⚙️ تنظیمات دستیار روزانه\n\n` +
-    `🌅 خلاصه صبح: ${prefs.morning_enabled ? "روشن" : "خاموش"} (${String(prefs.morning_time).slice(0,5)})\n` +
-    `⏰ یادآوری‌ها: ${prefs.reminder_enabled ? "روشن" : "خاموش"} (${String(prefs.reminder_time).slice(0,5)})\n` +
-    `🌙 خلاصه پایان روز: ${prefs.evening_enabled ? "روشن" : "خاموش"} (${String(prefs.evening_time).slice(0,5)})\n` +
-    `🌍 منطقه زمانی: ${prefs.timezone}`;
-  const keyboard = [
-    [{ text: BUTTONS.DAILY_TOGGLE_MORNING }],
-    [{ text: BUTTONS.DAILY_TOGGLE_REMINDER }],
-    [{ text: BUTTONS.DAILY_TOGGLE_EVENING }]
-  ];
-  if (actor.role === "teacher") {
-    const attendance = await getAttendanceReminderSettings(pool, actor);
-    message += `\n\n📝 یادآور حضور و غیاب: ${attendance.enabled ? "روشن" : "خاموش"} (${String(attendance.reminder_time).slice(0,5)})`;
-    keyboard.push([{ text: BUTTONS.DAILY_TOGGLE_ATTENDANCE }]);
-  }
-  keyboard.push([{ text: BUTTONS.DAILY_BACK }]);
-  return sendMessage(token, userId, message, { keyboard, resize_keyboard: true, is_persistent: true });
-}
-
-async function showDailyAnnouncements(pool, token, userId, actor) {
-  const notifications = await getNotifications(pool, actor, { limit: 15 });
-  const lines = notifications.map(item =>
-    `${item.read_at ? "📖" : "🔔"} #${item.id} ${item.title}\n${item.message}`
-  );
-  const keyboard = actor.role === "admin"
-    ? { keyboard: [[{ text: BUTTONS.DAILY_SEND_ANNOUNCEMENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
-    : dailySubMenu(actor.role);
-  return sendMessage(token, userId,
-    `📣 اعلام‌ها و اعلان‌های مدرسه\n\n${lines.join("\n\n") || "اعلان ارسال‌شده‌ای برای نمایش وجود ندارد."}`,
-    keyboard);
-}
-
-function teacherManagementMenu() {
-  return {
-    keyboard: [
-      [{ text: BUTTONS.ADD_TEACHER }],
-      [{ text: BUTTONS.LIST_TEACHERS }],
-      [{ text: BUTTONS.DISABLE_TEACHER }, { text: BUTTONS.ENABLE_TEACHER }],
-      [{ text: BUTTONS.TEACHER_MENU_BACK }]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
-  };
-}
-
-async function showManagedTeachers(pool, token, userId, actor) {
-  if (actor.role !== "admin") return sendMessage(token, userId, "این بخش فقط برای مدیر مدرسه فعال است.");
-  const result = await pool.query(
-    `SELECT t.id,t.display_name,t.username,t.phone,t.is_active,
-       COALESCE(array_agg(c.name ORDER BY c.name) FILTER (WHERE c.id IS NOT NULL), ARRAY[]::text[]) AS classes
-     FROM teachers t LEFT JOIN classes c ON c.teacher_id=t.id
-     WHERE t.admin_id=$1 GROUP BY t.id ORDER BY t.id DESC`,
-    [actor.schoolId]
-  );
-  const lines = result.rows.map(teacher =>
-    `👨‍🏫 #${teacher.id} ${teacher.display_name || teacher.username}\n` +
-    `نام کاربری: ${teacher.username} | وضعیت: ${teacher.is_active === false ? "غیرفعال" : "فعال"}\n` +
-    `تلفن: ${teacher.phone || "ثبت نشده"}\n` +
-    `کلاس‌ها: ${(teacher.classes || []).join("، ") || "بدون کلاس"}\n` +
-    `غیرفعال: /disableteacher_${teacher.id} | فعال: /enableteacher_${teacher.id}`
-  );
-  return sendMessage(token, userId,
-    `📋 فهرست معلمان مدرسه\n\n${lines.join("\n\n────────────\n\n") || "هنوز معلمی ثبت نشده است."}`,
-    teacherManagementMenu());
-}
-
-async function updateManagedTeacherStatus(pool, token, userId, actor, teacherId, active) {
-  if (actor.role !== "admin") return sendMessage(token, userId, "فقط مدیر مدرسه اجازه تغییر وضعیت معلم را دارد.");
-  const result = await pool.query(
-    `UPDATE teachers SET is_active=$1 WHERE id=$2 AND admin_id=$3
-     RETURNING id,username,display_name`,
-    [active, teacherId, actor.schoolId]
-  );
-  if (!result.rows.length) return sendMessage(token, userId, "معلم پیدا نشد یا متعلق به مدرسه شما نیست.", teacherManagementMenu());
-  await pool.query(
-    `INSERT INTO bale_teacher_management_logs(admin_id,teacher_id,performed_by_bale_user_id,action,details)
-     VALUES($1,$2,$3,$4,$5::jsonb)`,
-    [actor.schoolId, teacherId, userId, active ? "activate" : "deactivate", JSON.stringify({ username: result.rows[0].username })]
-  );
-  return sendMessage(token, userId,
-    `✅ حساب معلم ${result.rows[0].display_name || result.rows[0].username} ${active ? "فعال" : "غیرفعال"} شد.`,
-    teacherManagementMenu());
-}
-
-async function handleDailyAssistantState(pool, token, userId, actor, message, state) {
-  const text = String(message.text || "").trim();
-  const data = state.data || {};
-
-  if (state.state === "daily_teacher_add_name") {
-    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "فقط مدیر مدرسه می‌تواند معلم اضافه کند."); }
-    if (text.length < 2 || text.length > 100) return sendMessage(token, userId, "نام و نام خانوادگی باید بین ۲ تا ۱۰۰ کاراکتر باشد. دوباره وارد کنید:");
-    await setState(pool, userId, "daily_teacher_add_username", { displayName: text });
-    return sendMessage(token, userId, "نام کاربری معلم را وارد کنید (۳ تا ۵۰ کاراکتر):");
-  }
-
-  if (state.state === "daily_teacher_add_username") {
-    const username = text.replace(/^@/, "").toLowerCase();
-    if (!/^[\p{L}\p{N}_.-]{3,50}$/u.test(username)) return sendMessage(token, userId, "نام کاربری معتبر نیست. دوباره وارد کنید:");
-    const exists = await pool.query("SELECT id FROM teachers WHERE admin_id=$1 AND username=$2", [actor.schoolId, username]);
-    if (exists.rows.length) return sendMessage(token, userId, "این نام کاربری در مدرسه شما تکراری است. نام دیگری وارد کنید:");
-    await setState(pool, userId, "daily_teacher_add_phone", { ...data, username });
-    return sendMessage(token, userId, "شماره تماس معلم را وارد کنید؛ در صورت نداشتن شماره، فقط - بفرستید:");
-  }
-
-  if (state.state === "daily_teacher_add_phone") {
-    const phone = text === "-" ? "" : text;
-    if (phone && !/^[+0-9۰-۹٠-٩()\-\s]{7,24}$/.test(phone)) return sendMessage(token, userId, "شماره تماس معتبر نیست. دوباره وارد کنید یا - بفرستید:");
-    const classes = await pool.query(
-      `SELECT c.id,c.name,t.username AS current_teacher
-       FROM classes c JOIN teachers t ON t.id=c.teacher_id
-       WHERE t.admin_id=$1 ORDER BY c.name`, [actor.schoolId]
-    );
-    const classLines = classes.rows.map(item => `#${item.id} ${item.name} (معلم فعلی: ${item.current_teacher})`).join("\n");
-    await setState(pool, userId, "daily_teacher_add_classes", { ...data, phone });
-    return sendMessage(token, userId,
-      `شناسه کلاس‌هایی را که باید به این معلم واگذار شوند با کاما جدا کنید؛ برای مثال: 2,5\n` +
-      `توجه: واگذاری کلاس، آن را از معلم قبلی می‌گیرد. برای ثبت معلم بدون کلاس، - بفرستید.\n\n` +
-      `${classLines || "در حال حاضر کلاسی در مدرسه ثبت نشده است."}`);
-  }
-
-  if (state.state === "daily_teacher_add_classes") {
-    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "فقط مدیر مدرسه می‌تواند معلم اضافه کند."); }
-    let classIds = [];
-    if (text !== "-") {
-      classIds = [...new Set(normalizeDigits(text).split(/[،,\s]+/).filter(Boolean).map(Number))];
-      if (!classIds.length || classIds.some(id => !Number.isSafeInteger(id) || id < 1)) return sendMessage(token, userId, "شناسه کلاس‌ها معتبر نیست. نمونه: 2,5 یا - برای بدون کلاس.");
-      const valid = await pool.query(
-        `SELECT c.id FROM classes c JOIN teachers t ON t.id=c.teacher_id
-         WHERE t.admin_id=$1 AND c.id=ANY($2::int[])`, [actor.schoolId, classIds]
-      );
-      if (valid.rows.length !== classIds.length) return sendMessage(token, userId, "یک یا چند شناسه کلاس متعلق به مدرسه شما نیست. دوباره شناسه‌ها را بررسی کنید:");
-    }
-    const client = await pool.connect();
-    let teacher;
-    const temporaryPassword = crypto.randomBytes(6).toString("base64url");
-    try {
-      await client.query("BEGIN");
-      const adminResult = await client.query("SELECT school_name FROM admins WHERE id=$1", [actor.schoolId]);
-      if (!adminResult.rows.length) throw new Error("مدرسه پیدا نشد.");
-      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
-      const created = await client.query(
-        `INSERT INTO teachers(admin_id,username,password,school_name,display_name,phone,is_active,password_encrypted,must_change_password,password_last_changed)
-         VALUES($1,$2,$3,$4,$5,$6,true,$7,false,NOW()) RETURNING id,username,display_name`,
-        [actor.schoolId, data.username, passwordHash, adminResult.rows[0].school_name, data.displayName, data.phone, encryptStoredPassword(temporaryPassword)]
-      );
-      teacher = created.rows[0];
-      if (classIds.length) {
-        await client.query("UPDATE classes SET teacher_id=$1 WHERE id=ANY($2::int[])", [teacher.id, classIds]);
-      }
-      await client.query(
-        `INSERT INTO bale_teacher_management_logs(admin_id,teacher_id,performed_by_bale_user_id,action,details)
-         VALUES($1,$2,$3,'create',$4::jsonb)`,
-        [actor.schoolId, teacher.id, userId, JSON.stringify({ username: data.username, displayName: data.displayName, phone: data.phone, classIds })]
-      );
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      if (error?.code === "23505") return sendMessage(token, userId, "این نام کاربری قبلاً ثبت شده است. عملیات را دوباره با نام دیگری انجام دهید.", teacherManagementMenu());
-      throw error;
-    } finally {
-      client.release();
-    }
-    await clearState(pool, userId);
-    return sendMessage(token, userId,
-      `✅ حساب معلم ساخته شد.\n\nنام: ${teacher.display_name}\nنام کاربری: ${teacher.username}\nرمز موقت: ${temporaryPassword}\nکلاس‌های واگذارشده: ${classIds.join("، ") || "ندارد"}\n\nاین اطلاعات را فقط به خود معلم تحویل دهید.`,
-      teacherManagementMenu());
-  }
-
-  if (state.state === "daily_teacher_status_lookup") {
-    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "فقط مدیر مدرسه می‌تواند وضعیت معلم را تغییر دهد."); }
-    const teacherLookup = normalizeDigits(text.trim().replace(/^@/, ""));
-    const found = await pool.query(
-      `SELECT id FROM teachers WHERE admin_id=$1 AND (id::text=$2 OR username=$2) LIMIT 1`,
-      [actor.schoolId, teacherLookup]
-    );
-    if (!found.rows.length) return sendMessage(token, userId, "معلم با این شناسه یا نام کاربری پیدا نشد. دوباره وارد کنید:");
-    await clearState(pool, userId);
-    return updateManagedTeacherStatus(pool, token, userId, actor, found.rows[0].id, Boolean(data.active));
-  }
-
-  if (state.state === "daily_task_title") {
-    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان وظیفه را کوتاه‌تر و معتبر وارد کنید.");
-    await setState(pool, userId, "daily_task_description", { title: text });
-    return sendMessage(token, userId, "توضیحات وظیفه را وارد کنید؛ اگر توضیحی ندارد، فقط - بفرستید.");
-  }
-  if (state.state === "daily_task_description") {
-    const task = await createDailyTask(pool, actor, {
-      title: data.title, description: text === "-" ? "" : text, dueDate: todayIso()
-    });
-    await clearState(pool, userId);
-    return sendMessage(token, userId, `✅ وظیفه «${task.title}» با شناسه ${task.id} ثبت شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (state.state === "daily_announcement_title") {
-    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "ارسال اعلام همگانی فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId))); }
-    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان اعلام را معتبر وارد کنید.");
-    await setState(pool, userId, "daily_announcement_message", { title: text });
-    return sendMessage(token, userId, "متن اعلام مدرسه را وارد کنید:");
-  }
-  if (state.state === "daily_announcement_message") {
-    const result = await broadcastSchoolNotification(pool, actor, { title: data.title, message: text, includeAdmin: true });
-    await clearState(pool, userId);
-    return sendMessage(token, userId, `✅ اعلام مدرسه ثبت شد و برای ${result.recipients} معلم در صف اعلان قرار گرفت.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (state.state === "daily_event_title") {
-    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "ثبت رویداد تقویم فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId))); }
-    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان رویداد را معتبر وارد کنید.");
-    await setState(pool, userId, "daily_event_datetime", { title: text });
-    return sendMessage(token, userId, "تاریخ و ساعت شروع را به شکل زیر وارد کنید:\n2026-12-10 09:30");
-  }
-  if (state.state === "daily_event_datetime") {
-    const match = text.match(/^(\d{4}-\d{2}-\d{2})\s+([0-2]\d:[0-5]\d)$/);
-    if (!match) return sendMessage(token, userId, "قالب تاریخ یا ساعت درست نیست. نمونه: 2026-12-10 09:30");
-    const startsAt = new Date(`${match[1]}T${match[2]}:00+03:30`);
-    if (Number.isNaN(startsAt.getTime()) || startsAt <= new Date()) return sendMessage(token, userId, "زمان رویداد باید معتبر و در آینده باشد.");
-    const event = await saveCalendarEvent(pool, actor, { title: data.title, startsAt: startsAt.toISOString(), visibility: "school" });
-    await clearState(pool, userId);
-    return sendMessage(token, userId, `✅ رویداد «${event.title}» در تقویم مدرسه ثبت شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  return false;
-}
-
-async function handleDailyAssistantMenu(pool, token, userId, actor, text, message, state) {
-  if (text === "/cancel" || text === BUTTONS.CANCEL || text === BUTTONS.DAILY_BACK) {
-    await clearState(pool, userId);
-    return sendMessage(token, userId, "به منوی دستیار روزانه برگشتید.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (state?.state?.startsWith("daily_")) {
-    return handleDailyAssistantState(pool, token, userId, actor, message, state);
-  }
-  if (text === "/start") {
-    await clearState(pool, userId);
-    return sendMessage(token, userId,
-      `🎓 دستیار روزانه مدرسه\nنقش متصل‌شده: ${actor.role === "admin" ? "مدیر" : "معلم"}\nاز منوی زیر استفاده کنید.`,
-      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (text === BUTTONS.MANAGE_TEACHERS) {
-    if (actor.role !== "admin") return sendMessage(token, userId, "این بخش فقط برای مدیر مدرسه فعال است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-    return sendMessage(token, userId, "👨‍🏫 مدیریت معلمان مدرسه\n\nاز گزینه‌های زیر برای افزودن، مشاهده یا تغییر وضعیت معلمان استفاده کنید.", teacherManagementMenu());
-  }
-  if (text === BUTTONS.TEACHER_MENU_BACK) return sendMessage(token, userId, "به منوی دستیار روزانه برگشتید.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  if (text === BUTTONS.ADD_TEACHER) {
-    if (actor.role !== "admin") return sendMessage(token, userId, "فقط مدیر مدرسه می‌تواند معلم اضافه کند.");
-    await setState(pool, userId, "daily_teacher_add_name", {});
-    return sendMessage(token, userId, "نام و نام خانوادگی معلم جدید را وارد کنید:");
-  }
-  if (text === BUTTONS.LIST_TEACHERS) return showManagedTeachers(pool, token, userId, actor);
-  if (text === BUTTONS.DISABLE_TEACHER || text === BUTTONS.ENABLE_TEACHER) {
-    if (actor.role !== "admin") return sendMessage(token, userId, "فقط مدیر مدرسه می‌تواند وضعیت معلم را تغییر دهد.");
-    const active = text === BUTTONS.ENABLE_TEACHER;
-    await setState(pool, userId, "daily_teacher_status_lookup", { active });
-    return sendMessage(token, userId, `شناسه یا نام کاربری معلمی را که می‌خواهید ${active ? "فعال" : "غیرفعال"} کنید وارد کنید:`, teacherManagementMenu());
-  }
-  const disableTeacherMatch = text.match(/^\/disableteacher_(\d+)$/);
-  if (disableTeacherMatch) return updateManagedTeacherStatus(pool, token, userId, actor, Number(disableTeacherMatch[1]), false);
-  const enableTeacherMatch = text.match(/^\/enableteacher_(\d+)$/);
-  if (enableTeacherMatch) return updateManagedTeacherStatus(pool, token, userId, actor, Number(enableTeacherMatch[1]), true);
-
-  if (text === BUTTONS.DAILY_WORKSPACE) return showDailyWorkspace(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_CALENDAR) return showDailyCalendar(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_CALENDAR_WEEK) return showRecentCalendarEvents(pool, token, userId, actor, "week");
-  if (text === BUTTONS.DAILY_CALENDAR_MONTH) return showRecentCalendarEvents(pool, token, userId, actor, "month");
-  if (text === BUTTONS.DAILY_TASKS) return showDailyTasks(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_SCHEDULE) return showDailySchedule(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_REPORTS) return showDailyReports(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_SETTINGS) return showDailySettings(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_ANNOUNCEMENTS) return showDailyAnnouncements(pool, token, userId, actor);
-  if (text === BUTTONS.DAILY_LINK) {
-    const result = await pool.query("SELECT updated_at FROM bale_account_links WHERE school_id=$1 AND user_id=$2 AND role=$3 LIMIT 1", [actor.schoolId, actor.userId, actor.role]);
-    return sendMessage(token, userId,
-      `🔗 اتصال بله فعال است.\nنقش: ${actor.role === "admin" ? "مدیر" : "معلم"}\nآخرین به‌روزرسانی اتصال: ${result.rows[0]?.updated_at ? formatDateTime(result.rows[0].updated_at) : "ثبت نشده"}\n\nبرای انتقال اتصال به حساب بله دیگر، ابتدا از پنل سایت کد اتصال تازه دریافت کنید.`,
-      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (text === BUTTONS.DAILY_HELP || text === "/dailyhelp") {
-    return sendMessage(token, userId,
-      "❔ راهنمای دستیار روزانه\n\n🗂 میز کار: خلاصه وضعیت امروز\n🗓 تقویم: رویدادهای مدرسه\n📌 وظایف: مشاهده و ثبت وظیفه\n📚 برنامه کلاسی: برنامه امروز\n📊 گزارش‌ها: گزارش روزانه و عملکرد معلمان\n⚙️ تنظیمات: خلاصه‌ها و یادآوری‌ها\n📣 اعلام‌ها: مشاهده اعلان‌ها و ارسال اعلام (مدیر)\n🔗 اتصال بله: وضعیت اتصال حساب\n\nبرای تکمیل وظیفه از دستور /daily_done_شناسه استفاده کنید.",
-      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  if (text === BUTTONS.DAILY_ADD_TASK) {
-    await setState(pool, userId, "daily_task_title", {});
-    return sendMessage(token, userId, "عنوان وظیفه جدید را وارد کنید:");
-  }
-  if (text === BUTTONS.DAILY_ADD_EVENT) {
-    if (actor.role !== "admin") return sendMessage(token, userId, "ثبت رویداد تقویم فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-    await setState(pool, userId, "daily_event_title", {});
-    return sendMessage(token, userId, "عنوان رویداد مدرسه را وارد کنید:");
-  }
-  if (text === BUTTONS.DAILY_SEND_ANNOUNCEMENT) {
-    if (actor.role !== "admin") return sendMessage(token, userId, "ارسال اعلام همگانی فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-    await setState(pool, userId, "daily_announcement_title", {});
-    return sendMessage(token, userId, "عنوان اعلام مدرسه را وارد کنید:");
-  }
-  if (text === BUTTONS.DAILY_TOGGLE_MORNING || text === BUTTONS.DAILY_TOGGLE_REMINDER || text === BUTTONS.DAILY_TOGGLE_EVENING) {
-    const prefs = await getUserPreferences(pool, actor);
-    const key = text === BUTTONS.DAILY_TOGGLE_MORNING ? "morning_enabled" : text === BUTTONS.DAILY_TOGGLE_REMINDER ? "reminder_enabled" : "evening_enabled";
-    const updated = await updateUserPreferences(pool, actor, { [key]: !prefs[key] });
-    await showDailySettings(pool, token, userId, actor);
-    return sendMessage(token, userId, `✅ تنظیم ${key === "morning_enabled" ? "خلاصه صبح" : key === "reminder_enabled" ? "یادآوری‌ها" : "خلاصه پایان روز"} ${updated[key] ? "روشن" : "خاموش"} شد.`);
-  }
-  if (text === BUTTONS.DAILY_TOGGLE_ATTENDANCE) {
-    if (actor.role !== "teacher") return sendMessage(token, userId, "این یادآور مخصوص معلمان است.", dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-    const settings = await getAttendanceReminderSettings(pool, actor);
-    const updated = await updateAttendanceReminderSettings(pool, actor, { enabled: !settings.enabled, reminderTime: String(settings.reminder_time).slice(0,5), weekdays: settings.weekdays });
-    return sendMessage(token, userId, `✅ یادآور حضور و غیاب ${updated.enabled ? "روشن" : "خاموش"} شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  const doneMatch = text.match(/^\/daily_done_(\d+)$/);
-  if (doneMatch) {
-    const task = await completeDailyTask(pool, actor, Number(doneMatch[1]));
-    return sendMessage(token, userId, `✅ وظیفه شماره ${task.id} تکمیل شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
-  }
-  return false;
-}
-
 async function createTables(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS bale_bot_users (
@@ -1112,43 +401,12 @@ async function createTables(pool) {
       school_id BIGINT NOT NULL,
       user_id TEXT NOT NULL,
       role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
-      bale_user_id TEXT NOT NULL,
+      bale_user_id TEXT NOT NULL UNIQUE,
       bale_chat_id TEXT NOT NULL,
       linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (school_id, user_id, role)
     );
-
-    ALTER TABLE bale_account_links
-      DROP CONSTRAINT IF EXISTS bale_account_links_bale_user_id_key;
-
-    CREATE INDEX IF NOT EXISTS idx_bale_account_links_bale_user
-      ON bale_account_links (bale_user_id);
-
-    CREATE TABLE IF NOT EXISTS bale_user_active_roles (
-      bale_user_id TEXT PRIMARY KEY,
-      school_id BIGINT NOT NULL,
-      user_id TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('admin','teacher')),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS bale_user_reports (
-      id BIGSERIAL PRIMARY KEY,
-      bale_user_id TEXT NOT NULL,
-      category VARCHAR(30) NOT NULL,
-      description TEXT NOT NULL,
-      proposed_solution TEXT NOT NULL DEFAULT '',
-      status VARCHAR(30) NOT NULL DEFAULT 'new',
-      owner_reply TEXT NOT NULL DEFAULT '',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      resolved_at TIMESTAMPTZ
-    );
-    CREATE INDEX IF NOT EXISTS idx_bale_user_reports_status_created
-      ON bale_user_reports(status, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_bale_user_reports_user
-      ON bale_user_reports(bale_user_id, created_at DESC);
 
     INSERT INTO bale_bot_settings(setting_key, setting_value)
     VALUES('required_membership_enabled', 'true')
@@ -1318,7 +576,7 @@ async function showMembershipPrompt(
       token,
       userId,
       "در حال حاضر کانال اجباری فعالی ثبت نشده است.",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 
@@ -1375,7 +633,7 @@ async function handleMembershipCheck(pool, token, userId) {
     token,
     userId,
     "✅ عضویت شما در تمام کانال‌ها تأیید شد.\n\nاکنون می‌توانید از امکانات ربات استفاده کنید.",
-    mainMenu(await getUserPurchaseState(pool, userId))
+    mainMenu()
   );
 }
 
@@ -1556,61 +814,28 @@ async function sendTestInvoice(pool, token, ownerId) {
 }
 
 async function createPaymentRequest(pool, token, userId, details) {
-  const client = await pool.connect();
-  let requestId = null;
-  try {
-    await client.query("BEGIN");
-    if (details.requestType === "buy") {
-      // قفل تراکنشی برای جلوگیری از ثبت دو درخواست خرید هم‌زمان برای یک شناسه بله.
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [String(userId)]);
-      const stateResult = await client.query(
-        `SELECT
-           EXISTS (SELECT 1 FROM bale_payment_requests
-             WHERE bale_user_id=$1 AND request_type='buy'
-               AND (status='approved' OR admin_id IS NOT NULL)) AS has_purchased,
-           EXISTS (SELECT 1 FROM bale_payment_requests
-             WHERE bale_user_id=$1 AND request_type='buy'
-               AND status IN ('awaiting_receipt','pending_review')) AS purchase_pending`,
-        [String(userId)]
-      );
-      const purchaseState = {
-        hasPurchased: Boolean(stateResult.rows[0]?.has_purchased),
-        purchasePending: Boolean(stateResult.rows[0]?.purchase_pending)
-      };
-      if (purchaseState.hasPurchased || purchaseState.purchasePending) {
-        await client.query("ROLLBACK");
-        const message = purchaseState.hasPurchased
-          ? "این حساب قبلاً اشتراک خریداری کرده است. خرید جدید امکان‌پذیر نیست؛ فقط می‌توانید اشتراک را تمدید کنید."
-          : "درخواست خرید قبلی شما هنوز در حال بررسی است. لطفاً تا مشخص‌شدن نتیجه منتظر بمانید.";
-        return sendMessage(token, userId, message, mainMenu(purchaseState));
-      }
-    }
+  const result = await pool.query(
+    `INSERT INTO bale_payment_requests
+      (bale_user_id, admin_id, school_name, username,
+       request_type, amount_toman, status)
+     VALUES($1, $2, $3, $4, $5, $6, 'awaiting_receipt')
+     RETURNING id`,
+    [
+      String(userId),
+      details.adminId || null,
+      details.schoolName,
+      details.username || null,
+      details.requestType,
+      PRICE_TOMAN
+    ]
+  );
 
-    const result = await client.query(
-      `INSERT INTO bale_payment_requests
-        (bale_user_id, admin_id, school_name, username,
-         request_type, amount_toman, status)
-       VALUES($1, $2, $3, $4, $5, $6, 'awaiting_receipt')
-       RETURNING id`,
-      [
-        String(userId),
-        details.adminId || null,
-        details.schoolName,
-        details.username || null,
-        details.requestType,
-        PRICE_TOMAN
-      ]
-    );
-    requestId = result.rows[0].id;
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  return sendInvoiceToUser(pool, token, userId, requestId);
+  return sendInvoiceToUser(
+    pool,
+    token,
+    userId,
+    result.rows[0].id
+  );
 }
 
 async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
@@ -2074,93 +1299,12 @@ async function publishReport(token, config, request, admin) {
   }
 }
 
-async function getOrCreateAdminDeliveryPassword(pool, admin) {
-  let password = decryptStoredPassword(admin.password_encrypted);
-  if (password) return password;
-
-  // برای حساب‌های قدیمی که رمز قابل‌بازیابی امن ندارند، رمز موقت تازه صادر می‌شود.
-  password = crypto.randomBytes(5).toString("hex").toUpperCase();
-  const passwordHash = await bcrypt.hash(password, 10);
-  const encrypted = encryptStoredPassword(password);
-  await pool.query(
-    `UPDATE admins
-     SET password = $1, password_encrypted = $2, password_last_changed = NOW()
-     WHERE id = $3`,
-    [passwordHash, encrypted, admin.id]
-  );
-  return password;
-}
-
-async function createAdminPasswordSetupLink(pool, adminId, baleUserId, baseUrl) {
-  const rawToken = crypto.randomBytes(32).toString("hex");
-  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-  await pool.query(
-    `UPDATE bale_admin_password_setup_tokens
-     SET consumed_at=NOW() WHERE admin_id=$1 AND consumed_at IS NULL`,
-    [adminId]
-  );
-  await pool.query(
-    `INSERT INTO bale_admin_password_setup_tokens(token_hash,admin_id,bale_user_id,expires_at)
-     VALUES($1,$2,$3,NOW() + INTERVAL '24 hours')`,
-    [tokenHash, adminId, String(baleUserId)]
-  );
-  const root = String(baseUrl || "https://madrase-man.onrender.com").replace(/\/$/, "");
-  return `${root}/set-admin-password?token=${encodeURIComponent(rawToken)}`;
-}
-
-async function resendApprovedCredentials(pool, token, userId, baseUrl) {
-  const found = await pool.query(
-    `SELECT a.id, a.username, a.school_name, a.subscription_code,
-            a.subscription_expires_at, a.password_encrypted,
-            a.password_setup_completed
-     FROM bale_payment_requests r
-     JOIN admins a ON a.id = r.admin_id
-     WHERE r.bale_user_id = $1
-       AND r.request_type = 'buy'
-       AND r.status = 'approved'
-     ORDER BY r.reviewed_at DESC NULLS LAST, r.id DESC
-     LIMIT 1`,
-    [String(userId)]
-  );
-  if (!found.rows.length) return false;
-
-  const admin = found.rows[0];
-  const expiry = admin.subscription_expires_at
-    ? new Date(admin.subscription_expires_at).toLocaleDateString("fa-IR")
-    : "ثبت نشده";
-  const purchaseState = await getUserPurchaseState(pool, userId);
-  let credentialText;
-  if (!admin.password_setup_completed) {
-    const setupUrl = await createAdminPasswordSetupLink(pool, admin.id, userId, baseUrl);
-    credentialText =
-      `نام کاربری مدیر: ${admin.username}\n` +
-      `لینک تعیین رمز دلخواه (اعتبار ۲۴ ساعت): ${setupUrl}\n`;
-  } else {
-    const password = await getOrCreateAdminDeliveryPassword(pool, admin);
-    credentialText = `نام کاربری مدیر: ${admin.username}\nرمز عبور: ${password}\n`;
-  }
-
-  await sendAndPinMessage(
-    token,
-    userId,
-    `🔐 مشخصات ورود مدرسه شما\n\n` +
-    `مدرسه: ${admin.school_name}\n` +
-    credentialText +
-    `کد اشتراک: ${admin.subscription_code || "ثبت نشده"}\n` +
-    `اعتبار تا: ${expiry}\n\n` +
-    "این پیام دوباره ارسال و سنجاق شد. اطلاعات ورود را در اختیار دیگران قرار ندهید.",
-    mainMenu(purchaseState)
-  );
-  return true;
-}
-
 async function approveRequest(pool, token, config, requestId) {
   const client = await pool.connect();
 
   let request;
   let admin;
-  let temporaryPassword = null;
-  let passwordSetupUrl = null;
+  let passwordSetupToken = null;
 
   try {
     await client.query("BEGIN");
@@ -2184,12 +1328,14 @@ async function approveRequest(pool, token, config, requestId) {
     }
 
     if (request.request_type === "buy") {
-      temporaryPassword = crypto.randomBytes(5).toString("hex");
-
-      const passwordHash = await bcrypt.hash(
-        temporaryPassword,
-        10
-      );
+      // رمز تصادفیِ غیرقابل‌استفاده تا زمان تعیین رمز توسط مدیر
+      const unusablePassword = crypto.randomBytes(48).toString("hex");
+      const passwordHash = await bcrypt.hash(unusablePassword, 12);
+      passwordSetupToken = crypto.randomBytes(32).toString("hex");
+      const passwordSetupTokenHash = crypto
+        .createHash("sha256")
+        .update(passwordSetupToken)
+        .digest("hex");
 
       const subscriptionCode =
         "MAD-" +
@@ -2197,10 +1343,10 @@ async function approveRequest(pool, token, config, requestId) {
 
       const created = await client.query(
         `INSERT INTO admins
-          (username, password, password_encrypted, password_setup_completed,
-           school_name, subscription_code, subscription_active,
-           subscription_expires_at, must_change_password, password_last_changed)
-         VALUES($1, $2, NULL, false, $3, $4, true, NOW() + INTERVAL '1 year', false, NOW())
+          (username, password, school_name, subscription_code,
+           subscription_active, subscription_expires_at,
+           must_change_password, password_last_changed)
+         VALUES($1, $2, $3, $4, true, NOW() + INTERVAL '1 year', true, NULL)
          RETURNING id, username, school_name, subscription_code,
                    subscription_expires_at`,
         [
@@ -2212,6 +1358,13 @@ async function approveRequest(pool, token, config, requestId) {
       );
 
       admin = created.rows[0];
+
+      await client.query(
+        `INSERT INTO admin_password_setup_tokens
+          (token_hash, admin_id, expires_at)
+         VALUES ($1, $2, NOW() + INTERVAL '24 hours')`,
+        [passwordSetupTokenHash, admin.id]
+      );
 
       await client.query(
         `UPDATE bale_payment_requests
@@ -2263,28 +1416,26 @@ async function approveRequest(pool, token, config, requestId) {
     client.release();
   }
 
-  if (request.request_type === "buy") {
-    passwordSetupUrl = await createAdminPasswordSetupLink(
-      pool, admin.id, request.bale_user_id, config.webhookBaseUrl
-    );
-  }
-
   const expiry = admin.subscription_expires_at
     ? new Date(admin.subscription_expires_at).toLocaleDateString("fa-IR")
     : "ثبت نشده";
 
   if (request.request_type === "buy") {
+    const passwordSetupUrl =
+      `${String(config.webhookBaseUrl).replace(/\/$/, "")}` +
+      `/set-admin-password.html?token=${encodeURIComponent(passwordSetupToken)}`;
+
     await sendAndPinMessage(
       token,
       request.bale_user_id,
       `✅ خرید اشتراک تأیید شد.\n\n` +
       `مدرسه: ${admin.school_name}\n` +
-      `نام کاربری مدیر: ${admin.username}\n` +
-      `لینک تعیین رمز دلخواه (اعتبار ۲۴ ساعت): ${passwordSetupUrl}\n` +
+      `نام کاربری: ${admin.username}\n` +
       `کد اشتراک: ${admin.subscription_code}\n` +
       `اعتبار تا: ${expiry}\n\n` +
-      "پس از بازکردن لینک، رمز شخصی خود را تعیین کنید. این پیام سنجاق شده است.",
-      mainMenu(await getUserPurchaseState(pool, request.bale_user_id))
+      `🔐 برای تعیین رمز شخصی مدیر، این پیوند یک‌بارمصرف را باز کنید (اعتبار ۲۴ ساعت):\n${passwordSetupUrl}\n\n` +
+      "پس از تعیین رمز، با نام کاربری و رمز انتخابی وارد سامانه شوید.",
+      mainMenu()
     );
 
     await sendMessage(
@@ -2303,7 +1454,7 @@ async function approveRequest(pool, token, config, requestId) {
       `✅ تمدید اشتراک مدرسه ${admin.school_name} انجام شد.\n` +
       `کد اشتراک: ${admin.subscription_code}\n` +
       `اعتبار تا: ${expiry}`,
-      mainMenu(await getUserPurchaseState(pool, request.bale_user_id))
+      mainMenu()
     );
 
     await sendMessage(
@@ -2342,7 +1493,7 @@ async function rejectRequest(pool, token, config, requestId) {
     token,
     request.bale_user_id,
     "❌ درخواست اشتراک شما تأیید نشد.\nاگر فکر می‌کنید اشتباهی رخ داده، با پشتیبانی تماس بگیرید.",
-    mainMenu(await getUserPurchaseState(pool, request.bale_user_id))
+    mainMenu()
   );
 
   await sendMessage(
@@ -2520,54 +1671,6 @@ async function confirmDeleteAdmin(pool, token, ownerId, state) {
 // دستورات پنل مالک
 // ---------------------------------------------
 
-function reportStatusLabel(status) {
-  return ({ new: "جدید", in_progress: "در حال بررسی", resolved: "حل‌شده" })[status] || status;
-}
-
-async function showUserReports(pool, token, ownerId) {
-  const result = await pool.query(
-    `SELECT id, bale_user_id, category, description, status, created_at
-     FROM bale_user_reports ORDER BY created_at DESC LIMIT 10`
-  );
-  const lines = result.rows.map(report =>
-    `#${report.id} | ${report.category} | ${reportStatusLabel(report.status)}\n` +
-    `کاربر بله: ${report.bale_user_id}\n` +
-    `${String(report.description).slice(0, 140)}\n` +
-    `جزئیات: /report_${report.id} | پاسخ: /reply_${report.id} | بررسی: /review_${report.id} | حل شد: /resolve_${report.id}`
-  );
-  return sendMessage(token, ownerId,
-    `📬 گزارش‌های کاربران (آخرین ${result.rows.length} مورد)\n\n${lines.join("\n\n────────────\n\n") || "هنوز گزارشی ثبت نشده است."}`,
-    ownerMenu());
-}
-
-async function showUserReportDetail(pool, token, ownerId, reportId) {
-  const result = await pool.query("SELECT * FROM bale_user_reports WHERE id=$1", [reportId]);
-  if (!result.rows.length) return sendMessage(token, ownerId, "گزارش موردنظر پیدا نشد.", ownerMenu());
-  const report = result.rows[0];
-  return sendMessage(token, ownerId,
-    `📨 جزئیات گزارش #${report.id}\n\n` +
-    `کاربر بله: ${report.bale_user_id}\nنوع: ${report.category}\nوضعیت: ${reportStatusLabel(report.status)}\n` +
-    `تاریخ: ${formatDateTime(report.created_at)}\n\nشرح:\n${String(report.description).slice(0, 1500)}\n\n` +
-    `راه‌حل پیشنهادی:\n${String(report.proposed_solution || "ثبت نشده").slice(0, 900)}\n\n` +
-    `پاسخ مالک:\n${String(report.owner_reply || "هنوز پاسخی ثبت نشده").slice(0, 900)}\n\n` +
-    `برای پاسخ: /reply_${report.id}\nبرای درحال بررسی: /review_${report.id}\nبرای حل‌شده: /resolve_${report.id}`,
-    ownerMenu());
-}
-
-async function setUserReportStatus(pool, token, ownerId, reportId, status) {
-  const result = await pool.query(
-    `UPDATE bale_user_reports SET status=$2, updated_at=NOW(),
-       resolved_at=CASE WHEN $2='resolved' THEN NOW() ELSE NULL END
-     WHERE id=$1 RETURNING bale_user_id`,
-    [reportId, status]
-  );
-  if (!result.rows.length) return sendMessage(token, ownerId, "گزارش موردنظر پیدا نشد.", ownerMenu());
-  const statusText = reportStatusLabel(status);
-  await sendMessage(token, result.rows[0].bale_user_id,
-    `📨 وضعیت گزارش شماره ${reportId} به «${statusText}» تغییر کرد.`);
-  return sendMessage(token, ownerId, `✅ وضعیت گزارش #${reportId} به ${statusText} تغییر کرد.`, ownerMenu());
-}
-
 async function handleOwnerCommand(pool, token, config, text, userId) {
   if (
     text === "/owner" ||
@@ -2617,28 +1720,6 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
   if (text === BUTTONS.DELETE_ADMIN || text === "/deleteadmin") {
     return startDeleteAdmin(pool, token, userId);
   }
-
-  if (text === BUTTONS.OWNER_REPORTS || text === "/reports") {
-    return showUserReports(pool, token, userId);
-  }
-
-  const reportDetailMatch = text.match(/^\/report_(\d+)$/);
-  if (reportDetailMatch) return showUserReportDetail(pool, token, userId, Number(reportDetailMatch[1]));
-
-  const reportReplyMatch = text.match(/^\/reply_(\d+)$/);
-  if (reportReplyMatch) {
-    const reportId = Number(reportReplyMatch[1]);
-    const exists = await pool.query("SELECT id FROM bale_user_reports WHERE id=$1", [reportId]);
-    if (!exists.rows.length) return sendMessage(token, userId, "گزارش موردنظر پیدا نشد.", ownerMenu());
-    await setState(pool, userId, "owner_report_reply", { reportId });
-    return sendMessage(token, userId, `پاسخ خود به گزارش #${reportId} را ارسال کنید:`, ownerMenu());
-  }
-
-  const reportReviewMatch = text.match(/^\/review_(\d+)$/);
-  if (reportReviewMatch) return setUserReportStatus(pool, token, userId, Number(reportReviewMatch[1]), "in_progress");
-
-  const reportResolveMatch = text.match(/^\/resolve_(\d+)$/);
-  if (reportResolveMatch) return setUserReportStatus(pool, token, userId, Number(reportResolveMatch[1]), "resolved");
 
   if (text === BUTTONS.REQUIRED_CHANNELS) {
     await clearState(pool, userId);
@@ -2755,30 +1836,8 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
 // منوی کاربران
 // ---------------------------------------------
 
-async function handleUserMenu(pool, token, config, userId, text) {
-  const purchaseState = await getUserPurchaseState(pool, userId);
-  const menu = mainMenu(purchaseState);
-
-  if (text === BUTTONS.FEEDBACK) {
-    await setState(pool, userId, "feedback_category", {});
-    return sendMessage(token, userId, "نوع گزارش یا پیشنهاد را انتخاب کنید:", feedbackCategoryMenu());
-  }
-
-  if (text === BUTTONS.MORE_FEATURES) {
-    if (config.moreFeaturesUrl) {
-      return sendMessage(token, userId, "برای ورود به سایت امکانات بیشتر روی پیوند زیر بزنید:", {
-        inline_keyboard: [[{ text: "🚀 ورود به امکانات بیشتر", url: config.moreFeaturesUrl }]]
-      });
-    }
-    return sendMessage(token, userId, "🌐 سایت امکانات بیشتر هنوز راه‌اندازی نشده است. پس از آماده‌شدن سایت، همین دکمه شما را به آن منتقل می‌کند.");
-  }
-
+async function handleUserMenu(pool, token, userId, text) {
   if (text === BUTTONS.HELP || text === "/help") {
-    const purchaseNote = purchaseState.purchasePending
-      ? "\n\n⏳ درخواست خرید شما در حال بررسی است؛ درخواست جدید ثبت نکنید."
-      : purchaseState.hasPurchased
-        ? "\n\nبرای این حساب خرید جدید غیرفعال است و فقط امکان تمدید اشتراک وجود دارد."
-        : "";
     return sendMessage(
       token,
       userId,
@@ -2788,29 +1847,19 @@ async function handleUserMenu(pool, token, config, userId, text) {
       "۳. فاکتور برای شما ارسال می‌شود.\n" +
       "۴. پس از پرداخت، رسید را ارسال کنید.\n" +
       "۵. پس از تأیید مالک، اشتراک فعال می‌شود.\n\n" +
-      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان" + purchaseNote,
-      menu
+      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان",
+      mainMenu()
     );
   }
 
   if (text === BUTTONS.BUY || text === "/buy") {
-    if (purchaseState.hasPurchased) {
-      return sendMessage(token, userId,
-        "✅ این حساب قبلاً اشتراک خریداری کرده است. امکان خرید اشتراک جدید وجود ندارد؛ برای ادامه فقط از گزینه «تمدید اشتراک» استفاده کنید.",
-        menu);
-    }
-    if (purchaseState.purchasePending) {
-      return sendMessage(token, userId,
-        "⏳ درخواست خرید قبلی شما هنوز در حال بررسی است. پس از تعیین تکلیف آن می‌توانید اقدام کنید.",
-        menu);
-    }
     await setState(pool, userId, "buy_school_name", {});
 
     return sendMessage(
       token,
       userId,
       "🏫 نام مدرسه را وارد کنید:",
-      menu
+      mainMenu()
     );
   }
 
@@ -2821,7 +1870,7 @@ async function handleUserMenu(pool, token, config, userId, text) {
       token,
       userId,
       "🔑 کد اشتراک مدرسه را وارد کنید:",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 }
@@ -2846,7 +1895,7 @@ async function handleReceipt(pool, token, config, message, state) {
       token,
       userId,
       "لطفاً تصویر رسید، فایل رسید یا توضیحات پرداخت را ارسال کنید.",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 
@@ -2883,7 +1932,7 @@ async function handleReceipt(pool, token, config, message, state) {
       token,
       userId,
       "درخواست پرداخت فعالی برای ثبت رسید پیدا نشد.",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 
@@ -2893,7 +1942,7 @@ async function handleReceipt(pool, token, config, message, state) {
     token,
     userId,
     "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
-    mainMenu(await getUserPurchaseState(pool, userId))
+    mainMenu()
   );
 
   await notifyOwnerAboutReceipt(
@@ -2948,80 +1997,9 @@ async function handleBroadcast(pool, token, config, message) {
 // مدیریت ورودی‌های متنی و وضعیت‌ها
 // ---------------------------------------------
 
-function feedbackCategoryMenu() {
-  return {
-    keyboard: [
-      [{ text: BUTTONS.FEEDBACK_BUG }, { text: BUTTONS.FEEDBACK_PROBLEM }],
-      [{ text: BUTTONS.FEEDBACK_SUGGESTION }, { text: BUTTONS.FEEDBACK_OTHER }],
-      [{ text: BUTTONS.CANCEL }]
-    ],
-    resize_keyboard: true,
-    is_persistent: true
-  };
-}
-
 async function handleTextState(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const text = String(message.text || "").trim();
-
-  if (state.state === "buy_school_name" || state.state === "buy_username") {
-    const purchaseState = await getUserPurchaseState(pool, userId);
-    if (purchaseState.hasPurchased || purchaseState.purchasePending) {
-      await clearState(pool, userId);
-      const messageText = purchaseState.hasPurchased
-        ? "این حساب قبلاً اشتراک خریده است؛ خرید مجدد امکان‌پذیر نیست و فقط تمدید اشتراک در دسترس است."
-        : "درخواست خرید قبلی شما هنوز در حال بررسی است؛ لطفاً تا مشخص‌شدن نتیجه منتظر بمانید.";
-      return sendMessage(token, userId, messageText, mainMenu(purchaseState));
-    }
-  }
-
-  if (state.state === "owner_report_reply") {
-    if (userId !== String(config.ownerId)) return clearState(pool, userId);
-    const reportId = Number(state.data?.reportId);
-    if (!text || text.length > 3000) return sendMessage(token, userId, "پاسخ باید بین ۱ تا ۳۰۰۰ کاراکتر باشد. دوباره ارسال کنید:", ownerMenu());
-    const updated = await pool.query(
-      `UPDATE bale_user_reports SET owner_reply=$1, status='in_progress', updated_at=NOW()
-       WHERE id=$2 RETURNING bale_user_id`, [text, reportId]
-    );
-    await clearState(pool, userId);
-    if (!updated.rows.length) return sendMessage(token, userId, "گزارش موردنظر پیدا نشد.", ownerMenu());
-    await sendMessage(token, updated.rows[0].bale_user_id, `✉️ پاسخ مالک به گزارش شماره ${reportId}:\n\n${text}`);
-    return sendMessage(token, userId, `✅ پاسخ گزارش #${reportId} برای کاربر ارسال شد.`, ownerMenu());
-  }
-
-  if (state.state === "feedback_category") {
-    const categories = new Map([
-      [BUTTONS.FEEDBACK_BUG, "خطا"], [BUTTONS.FEEDBACK_PROBLEM, "مشکل"],
-      [BUTTONS.FEEDBACK_SUGGESTION, "پیشنهاد"], [BUTTONS.FEEDBACK_OTHER, "سایر"]
-    ]);
-    const category = categories.get(text);
-    if (!category) return sendMessage(token, userId, "لطفاً یکی از دسته‌بندی‌های نمایش‌داده‌شده را انتخاب کنید.", feedbackCategoryMenu());
-    await setState(pool, userId, "feedback_description", { category });
-    return sendMessage(token, userId, "شرح گزارش را کامل بنویسید. لطفاً اطلاعات ورود یا رمز عبور خود را ارسال نکنید:", { keyboard: [[{ text: BUTTONS.CANCEL }]], resize_keyboard: true });
-  }
-
-  if (state.state === "feedback_description") {
-    if (text.length < 5 || text.length > 3000) return sendMessage(token, userId, "شرح باید بین ۵ تا ۳۰۰۰ کاراکتر باشد. دوباره ارسال کنید:");
-    await setState(pool, userId, "feedback_solution", { ...state.data, description: text });
-    return sendMessage(token, userId, "اگر راه‌حل یا پیشنهاد مشخصی دارید بنویسید؛ اگر ندارید فقط یک خط تیره (-) بفرستید:", { keyboard: [[{ text: BUTTONS.CANCEL }]], resize_keyboard: true });
-  }
-
-  if (state.state === "feedback_solution") {
-    if (text.length > 2000) return sendMessage(token, userId, "راه‌حل پیشنهادی حداکثر ۲۰۰۰ کاراکتر باشد.");
-    const solution = text === "-" ? "" : text;
-    const created = await pool.query(
-      `INSERT INTO bale_user_reports(bale_user_id,category,description,proposed_solution)
-       VALUES($1,$2,$3,$4) RETURNING id`,
-      [userId, state.data.category, state.data.description, solution]
-    );
-    await clearState(pool, userId);
-    await sendMessage(token, config.ownerId,
-      `📨 گزارش تازه #${created.rows[0].id}\nنوع: ${state.data.category}\nکاربر بله: ${userId}\n\n${String(state.data.description).slice(0, 1000)}\n\nراه‌حل پیشنهادی: ${String(solution || "ثبت نشده").slice(0, 500)}\n\nجزئیات: /report_${created.rows[0].id}`,
-      ownerMenu());
-    return sendMessage(token, userId,
-      `✅ گزارش شما با شماره پیگیری #${created.rows[0].id} ثبت شد.\nاز طریق همین ربات وضعیت و پاسخ پشتیبانی به شما اطلاع داده می‌شود.`,
-      mainMenu(await getUserPurchaseState(pool, userId)));
-  }
 
   if (state.state === "waiting_receipt") {
     return handleReceipt(pool, token, config, message, state);
@@ -3148,7 +2126,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "نام مدرسه معتبر نیست. دوباره وارد کنید:",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3163,7 +2141,7 @@ async function handleTextState(pool, token, config, message, state) {
       token,
       userId,
       "👤 نام کاربری مدیر مدرسه را وارد کنید:",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 
@@ -3175,7 +2153,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "نام کاربری باید ۳ تا ۵۰ کاراکتر و شامل حروف یا اعداد باشد.",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3189,7 +2167,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "این نام کاربری قبلاً استفاده شده است. نام دیگری وارد کنید:",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3206,7 +2184,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "برای این نام کاربری درخواست در حال بررسی وجود دارد.",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3239,7 +2217,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "❌ کد اشتراک پیدا نشد. دوباره بررسی کنید:",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3258,7 +2236,7 @@ async function handleTextState(pool, token, config, message, state) {
         token,
         userId,
         "برای این مدرسه درخواست تمدید در حال بررسی وجود دارد.",
-        mainMenu(await getUserPurchaseState(pool, userId))
+        mainMenu()
       );
     }
 
@@ -3336,7 +2314,7 @@ function normalizeDigits(value) {
     .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
 }
 
-async function handleAccountLinkCode(pool, token, message, rawText, expectedRole = null) {
+async function handleAccountLinkCode(pool, token, message, rawText) {
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
@@ -3361,12 +2339,6 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
     }
 
     const linkCode = codeResult.rows[0];
-
-    if (expectedRole && linkCode.role !== expectedRole) {
-      await client.query("ROLLBACK");
-      await sendMessage(token, message.chat.id, `❌ این رمز برای حساب ${linkCode.role === "admin" ? "مدیر" : "معلم"} صادر شده است. لطفاً از گزینه درست اتصال استفاده کنید یا رمز متناسب با نقش خود تولید کنید.`);
-      return true;
-    }
 
     if (linkCode.consumed_at || new Date(linkCode.expires_at) <= new Date()) {
       await client.query("ROLLBACK");
@@ -3440,32 +2412,11 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
   }
 
   if (linkedAccount) {
-    await clearState(pool, message.from.id);
-    const actors = await getBaleLinkedActors(pool, message.from.id);
-    const current = actors.find(actor => actor.role === linkedAccount.role);
-    if (current) await setActiveBaleActor(pool, message.from.id, current);
-    if (actors.length > 1) {
-      await sendMessage(
-        token, message.chat.id,
-        `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت متصل شد.\nهر دو نقش به این ربات متصل هستند. برای ورود، نقش موردنظر را انتخاب کنید.\n\nاگر هنوز نقش دیگری را متصل نکرده‌اید، می‌توانید آن را هم از دکمه‌های اتصال اضافه کنید.`,
-        {
-          keyboard: [
-            [{ text: BUTTONS.SELECT_ADMIN_ROLE }],
-            [{ text: BUTTONS.SELECT_TEACHER_ROLE }],
-            [{ text: BUTTONS.CONNECT_ADMIN }],
-            [{ text: BUTTONS.CONNECT_TEACHER }]
-          ], resize_keyboard: true, is_persistent: true
-        }
-      );
-      await sendInlineUtilityButtons(token, message.chat.id, { moreFeaturesUrl: process.env.BALE_MORE_FEATURES_URL || "" });
-    } else {
-      await sendMessage(
-        token, message.chat.id,
-        `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.\n\nبرای اتصال نقش دیگر نیز می‌توانید از دکمه اتصال مربوطه استفاده کنید.`,
-        dailyAssistantMenu(linkedAccount.role, await getUserPurchaseState(pool, message.from.id))
-      );
-      await sendInlineUtilityButtons(token, message.chat.id, { moreFeaturesUrl: process.env.BALE_MORE_FEATURES_URL || "" });
-    }
+    await sendMessage(
+      token,
+      message.chat.id,
+      `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.`
+    );
     return true;
   }
 
@@ -3494,102 +2445,10 @@ async function handleMessage(pool, config, update, message) {
   await saveBotUser(pool, message.from);
 
   const text = String(message.text || "").trim();
-  if (text === "/start") {
-    await clearState(pool, userId);
-  }
   const existingState = await getState(pool, userId);
-
-  if (text === "/start" && userId !== String(config.ownerId)) {
-    try {
-      await resendApprovedCredentials(pool, config.token, userId, config.webhookBaseUrl);
-    } catch (error) {
-      console.error("Bale credential re-delivery error:", error);
-      await sendMessage(config.token, userId,
-        "⚠️ بازیابی خودکار مشخصات ورود انجام نشد. لطفاً چند لحظه بعد دوباره /start را ارسال کنید یا با پشتیبانی تماس بگیرید.");
-    }
-  }
-
-  // انتخاب نقش و دریافت رمز اتصال؛ نقش انتخاب‌شده با نقش رمز صادرشده تطبیق داده می‌شود.
-  if (existingState?.state === "connection_enter_code") {
-    if (text === BUTTONS.CONNECT_CANCEL || text === "/cancel") {
-      await clearState(pool, userId);
-      return sendMessage(config.token, userId, "عملیات اتصال لغو شد. برای شروع دوباره نوع حساب را انتخاب کنید.", accountConnectionMenu(await getUserPurchaseState(pool, userId)));
-    }
-    const expectedRole = existingState.data?.role;
-    if (await handleAccountLinkCode(pool, config.token, message, text, expectedRole)) {
-      return;
-    }
-    return sendMessage(config.token, userId, "⚠️ کد واردشده معتبر نیست. لطفاً کد ۶ رقمی تازه‌ای که از پنل دستیار روزانه تولید کرده‌اید ارسال کنید؛ ممکن است کد اشتباه یا منقضی شده باشد.");
-  }
 
   if (!existingState && await handleAccountLinkCode(pool, config.token, message, text)) {
     return;
-  }
-
-  if (text === BUTTONS.CONNECT_ADMIN || text === BUTTONS.CONNECT_TEACHER) {
-    const role = text === BUTTONS.CONNECT_ADMIN ? "admin" : "teacher";
-    await setState(pool, userId, "connection_enter_code", { role });
-    return sendMessage(config.token, userId, connectionInstruction(role), {
-      keyboard: [[{ text: BUTTONS.CONNECT_CANCEL }]],
-      resize_keyboard: true,
-      is_persistent: true
-    });
-  }
-
-  // هر شناسه بله می‌تواند هم‌زمان چند نقش (مدیر و معلم) داشته باشد.
-  if (userId !== String(config.ownerId)) {
-    const linkedActors = await getBaleLinkedActors(pool, userId);
-    if (linkedActors.length) {
-      if (text === BUTTONS.CONNECT_ADMIN || text === BUTTONS.CONNECT_TEACHER) {
-        const role = text === BUTTONS.CONNECT_ADMIN ? "admin" : "teacher";
-        await setState(pool, userId, "connection_enter_code", { role });
-        return sendMessage(config.token, userId, connectionInstruction(role), {
-          keyboard: [[{ text: BUTTONS.CONNECT_CANCEL }]], resize_keyboard: true, is_persistent: true
-        });
-      }
-      if (text === BUTTONS.SELECT_ADMIN_ROLE || text === BUTTONS.SELECT_TEACHER_ROLE) {
-        const role = text === BUTTONS.SELECT_ADMIN_ROLE ? "admin" : "teacher";
-        const selectedActor = linkedActors.find(actor => actor.role === role);
-        if (!selectedActor) {
-          return sendMessage(config.token, userId,
-            `⚠️ هنوز حساب ${role === "admin" ? "مدیر" : "معلم"} را متصل نکرده‌اید. ابتدا دکمه اتصال همان نقش را بزنید.`,
-            dailyAssistantMenu(linkedActors[0].role, await getUserPurchaseState(pool, userId)));
-        }
-        await setActiveBaleActor(pool, userId, selectedActor);
-        await clearState(pool, userId);
-        return sendMessage(config.token, userId,
-          `✅ نقش فعال شما تغییر کرد: ${role === "admin" ? "مدیر" : "معلم"}`, dailyAssistantMenu(role, await getUserPurchaseState(pool, userId)));
-      }
-      if (text === "/start") {
-        await clearState(pool, userId);
-        if (linkedActors.length > 1) {
-          await sendMessage(config.token, userId,
-            "🎓 به دستیار روزانه مدرسه خوش آمدید.\nهر دو نقش مدیر و معلم به این حساب بله متصل هستند. نقش موردنظر را انتخاب کنید:",
-            { keyboard: [[{ text: BUTTONS.SELECT_ADMIN_ROLE }], [{ text: BUTTONS.SELECT_TEACHER_ROLE }], [{ text: BUTTONS.CONNECT_ADMIN }], [{ text: BUTTONS.CONNECT_TEACHER }], ...purchaseActionRows(await getUserPurchaseState(pool, userId))], resize_keyboard: true, is_persistent: true });
-          return sendInlineUtilityButtons(config.token, userId, config);
-        }
-        const onlyActor = linkedActors[0];
-        await setActiveBaleActor(pool, userId, onlyActor);
-        await sendMessage(config.token, userId,
-          `🎓 دستیار روزانه مدرسه\nنقش متصل‌شده: ${onlyActor.role === "admin" ? "مدیر" : "معلم"}`, dailyAssistantMenu(onlyActor.role, await getUserPurchaseState(pool, userId)));
-        return sendInlineUtilityButtons(config.token, userId, config);
-      }
-      if (text === BUTTONS.BUY || text === BUTTONS.RENEW) {
-        // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
-      } else {
-        const linkedActor = await getActiveBaleActor(pool, userId, linkedActors);
-        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
-          try {
-            return await handleDailyAssistantMenu(pool, config.token, userId, linkedActor, text, message, existingState);
-          } catch (error) {
-            console.error("Bale daily assistant menu error:", error);
-            await clearState(pool, userId);
-            return sendMessage(config.token, userId,
-              `⚠️ انجام عملیات دستیار روزانه ناموفق بود.\n${error.message}`, dailyAssistantMenu(linkedActor.role, await getUserPurchaseState(pool, userId)));
-          }
-        }
-      }
-    }
   }
 
   // مالک از عضویت اجباری مستثنا است.
@@ -3687,11 +2546,6 @@ async function handleMessage(pool, config, update, message) {
       text.startsWith("/approve_") ||
       text.startsWith("/reject_") ||
       text.startsWith("/detail_") ||
-      text.startsWith("/report_") ||
-      text.startsWith("/reply_") ||
-      text.startsWith("/review_") ||
-      text.startsWith("/resolve_") ||
-      text === "/reports" ||
       text === "/schools" ||
       text === "/users" ||
       text === "/payments" ||
@@ -3716,7 +2570,6 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.PAYMENTS ||
       text === BUTTONS.RENEWALS ||
       text === BUTTONS.DELETE_ADMIN ||
-      text === BUTTONS.OWNER_REPORTS ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
       text === BUTTONS.MANAGER_PANEL ||
@@ -3791,21 +2644,15 @@ async function handleMessage(pool, config, update, message) {
   // شروع ربات برای کاربران
   if (text === "/start") {
     await clearState(pool, userId);
-    const purchaseState = await getUserPurchaseState(pool, userId);
-    const purchaseMessage = purchaseState.purchasePending
-      ? "\n\n⏳ درخواست خرید قبلی شما در حال بررسی است."
-      : purchaseState.hasPurchased
-        ? "\n\n✅ اشتراک قبلاً برای این حساب خریداری شده است؛ برای خرید مجدد دکمه‌ای نمایش داده نمی‌شود و فقط تمدید در دسترس است."
-        : "";
 
-    await sendMessage(
+    return sendMessage(
       config.token,
       userId,
-      "🎓 به ربات دستیار روزانه مدرسه خوش آمدید.\n\n" +
-      "برای اتصال ربات به حساب خود، نوع حساب را انتخاب کنید:" + purchaseMessage,
-      accountConnectionMenu(purchaseState)
+      "🎓 به ربات مدیریت مدرسه خوش آمدید.\n\n" +
+      "از منوی زیر اشتراک را خریداری یا تمدید کنید.\n" +
+      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان",
+      mainMenu()
     );
-    return sendInlineUtilityButtons(config.token, userId, config);
   }
 
   if (text === "/cancel" || text === BUTTONS.CANCEL) {
@@ -3815,7 +2662,7 @@ async function handleMessage(pool, config, update, message) {
       config.token,
       userId,
       "عملیات لغو شد.",
-      mainMenu(await getUserPurchaseState(pool, userId))
+      mainMenu()
     );
   }
 
@@ -3835,33 +2682,9 @@ async function handleMessage(pool, config, update, message) {
     return handleUserMenu(
       pool,
       config.token,
-      config,
       userId,
       text
     );
-  }
-}
-
-async function handleGeneralCallback(pool, config, callbackQuery) {
-  if (!callbackQuery?.id || !callbackQuery?.from) return;
-  const userId = String(callbackQuery.from.id);
-  const data = String(callbackQuery.data || "");
-  try {
-    await baleRequest(config.token, "answerCallbackQuery", { callback_query_id: callbackQuery.id });
-  } catch (error) {
-    console.error("General callback answer error:", error.message);
-  }
-  if (data === "start_feedback") {
-    await setState(pool, userId, "feedback_category", {});
-    return sendMessage(config.token, userId, "نوع گزارش یا پیشنهاد را انتخاب کنید:", feedbackCategoryMenu());
-  }
-  if (data === "more_features") {
-    if (config.moreFeaturesUrl) {
-      return sendMessage(config.token, userId, "برای ورود به سایت امکانات بیشتر روی پیوند زیر بزنید:", {
-        inline_keyboard: [[{ text: "🚀 ورود به امکانات بیشتر", url: config.moreFeaturesUrl }]]
-      });
-    }
-    return sendMessage(config.token, userId, "🌐 سایت امکانات بیشتر هنوز راه‌اندازی نشده است. پس از آماده‌شدن سایت، همین دکمه شما را به آن منتقل می‌کند.");
   }
 }
 
@@ -3951,4 +2774,135 @@ export function createBaleRouter({ ownerSecret, pool }) {
         });
       }
 
-     
+      await dbReady;
+
+      const webhookUrl =
+        `${config.webhookBaseUrl.replace(/\/+$/, "")}` +
+        `/api/bale/webhook/${config.webhookSecret}`;
+
+      const result = await baleRequest(
+        config.token,
+        "setWebhook",
+        { url: webhookUrl }
+      );
+
+      res.json({
+        ok: true,
+        result,
+        webhookUrl
+      });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: error.message
+      });
+    }
+  });
+
+  router.post("/api/owner/bale/disconnect", async (req, res) => {
+    try {
+      if (!safeCompare(req.headers["x-owner-secret"], ownerSecret)) {
+        return res.status(403).json({
+          ok: false,
+          error: "دسترسی غیرمجاز"
+        });
+      }
+
+      const result = await baleRequest(
+        config.token,
+        "deleteWebhook",
+        {}
+      );
+
+      res.json({
+        ok: true,
+        result
+      });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        error: error.message
+      });
+    }
+  });
+
+  router.post("/api/bale/webhook/:secret", async (req, res) => {
+    if (!safeCompare(req.params.secret, config.webhookSecret)) {
+      return res.status(403).json({ ok: false });
+    }
+
+    // پاسخ سریع به وب‌هوک
+    res.status(200).json({ ok: true });
+
+    try {
+      await dbReady;
+
+      const update = req.body || {};
+
+      if (update.message) {
+        await handleMessage(
+          pool,
+          config,
+          update,
+          update.message
+        );
+
+        return;
+      }
+
+      if (update.channel_post) {
+        await handleChannelPost(
+          config,
+          update.channel_post
+        );
+
+        return;
+      }
+
+      // پردازش دکمه شیشه‌ای بررسی عضویت
+      if (update.callback_query) {
+        await handleMembershipCallback(
+          pool,
+          config,
+          update.callback_query
+        );
+
+        return;
+      }
+    } catch (error) {
+      console.error(
+        "Bale webhook processing error:",
+        error
+      );
+    }
+  });
+
+  dbReady.catch(error => {
+    console.error(
+      "Bale database initialization error:",
+      error
+    );
+  });
+
+  return router;
+}
+
+// آداپتورهای امن مورد استفاده زمان‌بند دستیار روزانه
+export async function sendBaleNotification(chatId, text) {
+  const config = getConfig();
+  return sendMessage(config.token, String(chatId), String(text));
+}
+
+export async function resolveBaleChatId(pool, { userId, schoolId, role }) {
+  const result = await pool.query(
+    `SELECT bale_chat_id
+       FROM bale_account_links
+      WHERE user_id = $1
+        AND school_id = $2
+        AND role = $3
+      LIMIT 1`,
+    [String(userId), String(schoolId), String(role)]
+  );
+
+  return result.rows[0]?.bale_chat_id || null;
+}

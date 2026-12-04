@@ -33,7 +33,8 @@ import {
 
 const { Pool } = pg;
 const app = express();
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 const SUPABASE_DB_URL = process.env.SUPABASE_DB_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -125,32 +126,20 @@ const initDB = async () => {
       date VARCHAR(20), created_at TIMESTAMP DEFAULT NOW()
     )`);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS admin_password_setup_tokens (
+        token_hash CHAR(64) PRIMARY KEY,
+        admin_id INT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        consumed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admin_password_setup_tokens_admin
+        ON admin_password_setup_tokens(admin_id, expires_at);
+    `);
+
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS admin_id INT REFERENCES admins(id) ON DELETE CASCADE`);
-    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS display_name TEXT`);
-    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS phone TEXT`);
-    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
-    await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
-    await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_setup_completed BOOLEAN DEFAULT TRUE`);
-    await pool.query(`CREATE TABLE IF NOT EXISTS bale_admin_password_setup_tokens (
-      token_hash TEXT PRIMARY KEY,
-      admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-      bale_user_id TEXT NOT NULL,
-      expires_at TIMESTAMPTZ NOT NULL,
-      consumed_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`);
-    await pool.query(`CREATE INDEX IF NOT EXISTS idx_bale_admin_password_setup_admin ON bale_admin_password_setup_tokens(admin_id, expires_at DESC)`);
-    await pool.query(`CREATE TABLE IF NOT EXISTS bale_teacher_management_logs (
-      id BIGSERIAL PRIMARY KEY,
-      admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-      teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-      performed_by_bale_user_id TEXT NOT NULL,
-      action VARCHAR(40) NOT NULL,
-      details JSONB NOT NULL DEFAULT '{}'::jsonb,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`);
-    await pool.query(`CREATE INDEX IF NOT EXISTS idx_bale_teacher_management_logs_admin ON bale_teacher_management_logs(admin_id, created_at DESC)`);
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_last_changed TIMESTAMP`);
@@ -268,13 +257,12 @@ async function checkAdminSubscription(req, res, next) {
 async function checkTeacherSubscription(req, res, next) {
   try {
     const result = await pool.query(
-      `SELECT a.subscription_active, a.subscription_expires_at, COALESCE(t.is_active, TRUE) AS is_active
+      `SELECT a.subscription_active, a.subscription_expires_at
        FROM teachers t JOIN admins a ON t.admin_id = a.id WHERE t.id = $1`,
       [req.user.id]
     );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: "معلم پیدا نشد" });
     const admin = result.rows[0];
-    if (!admin.is_active) return res.status(403).json({ ok: false, error: "حساب معلم غیرفعال است" });
     if (!admin.subscription_active ||
       (admin.subscription_expires_at && new Date(admin.subscription_expires_at) < new Date())) {
       return res.status(403).json({ ok: false, error: "SUBSCRIPTION_EXPIRED" });
@@ -438,6 +426,70 @@ async function verifyTeacherOwnsClass(teacherId, classId) {
 }
 
 // ================== API ها ==================
+app.get("/set-admin-password.html", (_req, res) => {
+  res.sendFile(path.join(__dirname, "set-admin-password.html"));
+});
+
+app.post("/api/auth/set-admin-password", async (req, res) => {
+  const token = String(req.body?.token || "").trim();
+  const password = String(req.body?.password || "");
+  const confirmPassword = String(req.body?.confirmPassword || "");
+
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ ok: false, error: "پیوند تعیین رمز معتبر نیست یا منقضی شده است." });
+  }
+  if (password.length < 8 || Buffer.byteLength(password, "utf8") > 72) {
+    return res.status(400).json({ ok: false, error: "رمز باید حداقل ۸ نویسه و حداکثر ۷۲ بایت باشد." });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ ok: false, error: "تکرار رمز با رمز اصلی یکسان نیست." });
+  }
+
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query(
+      `SELECT admin_id FROM admin_password_setup_tokens
+        WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+        FOR UPDATE`,
+      [tokenHash]
+    );
+    if (!found.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ ok: false, error: "پیوند تعیین رمز نامعتبر، منقضی یا قبلاً استفاده شده است." });
+    }
+
+    const adminId = found.rows[0].admin_id;
+    const passwordHash = await bcrypt.hash(password, 12);
+    const updated = await client.query(
+      `UPDATE admins
+          SET password = $1, must_change_password = false, password_last_changed = NOW()
+        WHERE id = $2
+        RETURNING id`,
+      [passwordHash, adminId]
+    );
+    if (!updated.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "حساب مدیر پیدا نشد." });
+    }
+
+    await client.query(
+      `UPDATE admin_password_setup_tokens SET consumed_at = NOW()
+        WHERE token_hash = $1 AND consumed_at IS NULL`,
+      [tokenHash]
+    );
+    await client.query("COMMIT");
+    return res.json({ ok: true, message: "رمز مدیر با موفقیت ثبت شد. اکنون می‌توانید وارد سامانه شوید." });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Set admin password error:", error);
+    return res.status(500).json({ ok: false, error: "ثبت رمز انجام نشد. کمی بعد دوباره تلاش کنید." });
+  } finally {
+    client.release();
+  }
+});
+
 app.get("/health", (_req, res) => res.json({ ok: true, status: "Live" }));
 
 // پنل مالک
@@ -508,63 +560,6 @@ app.post("/api/setup/admin", async (req, res) => {
   });
 });
 
-// صفحه امن تعیین رمز مدیر پس از تأیید خرید اشتراک
-app.get("/set-admin-password", (req, res) => {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
-  res.set("Pragma", "no-cache");
-  res.sendFile(path.join(__dirname, "set-admin-password.html"));
-});
-
-app.post("/api/auth/set-admin-password", async (req, res) => {
-  const tokenValue = String(req.body?.token || "").trim();
-  const password = normalizePassword(req.body?.password);
-  const confirmPassword = normalizePassword(req.body?.confirmPassword);
-  if (!/^[a-f0-9]{64}$/i.test(tokenValue)) {
-    return res.status(400).json({ ok: false, error: "پیوند تعیین رمز معتبر نیست" });
-  }
-  if (password.length < 8 || password.length > 72) {
-    return res.status(400).json({ ok: false, error: "رمز باید بین ۸ تا ۷۲ کاراکتر باشد" });
-  }
-  if (password !== confirmPassword) {
-    return res.status(400).json({ ok: false, error: "تکرار رمز با رمز اصلی یکسان نیست" });
-  }
-
-  const tokenHash = crypto.createHash("sha256").update(tokenValue).digest("hex");
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const found = await client.query(
-      `SELECT t.admin_id, t.expires_at, t.consumed_at
-       FROM bale_admin_password_setup_tokens t
-       WHERE t.token_hash=$1 FOR UPDATE`, [tokenHash]
-    );
-    const setup = found.rows[0];
-    if (!setup || setup.consumed_at || new Date(setup.expires_at) <= new Date()) {
-      await client.query("ROLLBACK");
-      return res.status(410).json({ ok: false, error: "پیوند منقضی یا قبلاً استفاده شده است. در ربات /start را ارسال کنید تا پیوند تازه بگیرید." });
-    }
-    const hashed = await bcrypt.hash(password, 10);
-    await client.query(
-      `UPDATE admins SET password=$1, password_encrypted=$2,
-       password_setup_completed=true, must_change_password=false,
-       password_last_changed=NOW() WHERE id=$3`,
-      [hashed, encryptPassword(password), setup.admin_id]
-    );
-    await client.query(
-      `UPDATE bale_admin_password_setup_tokens SET consumed_at=NOW() WHERE token_hash=$1`,
-      [tokenHash]
-    );
-    await client.query("COMMIT");
-    return res.json({ ok: true, message: "رمز مدیر با موفقیت تعیین شد. اکنون می‌توانید وارد سامانه شوید." });
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    console.error("Admin password setup error:", error);
-    return res.status(500).json({ ok: false, error: "ثبت رمز انجام نشد. دوباره تلاش کنید." });
-  } finally {
-    client.release();
-  }
-});
-
 // ورود مدیر
 app.post("/api/login/admin", async (req, res) => {
   const username = normalizeUsername(req.body?.username);
@@ -605,8 +600,7 @@ app.post("/api/login/teacher", async (req, res) => {
   const result = await pool.query(`
     SELECT t.*, a.subscription_active, a.subscription_expires_at
     FROM teachers t JOIN admins a ON t.admin_id = a.id
-    WHERE t.username = $1 AND COALESCE(t.is_active, TRUE)=TRUE
-      AND (t.school_name = $2 OR a.school_name = $2)
+    WHERE t.username = $1 AND (t.school_name = $2 OR a.school_name = $2)
   `, [username, schoolName]);
   if (!result.rows.length) {
     return res.status(401).json({ ok: false, error: "نام مدرسه، نام کاربری یا رمز اشتباه است" });
@@ -671,7 +665,7 @@ app.post("/api/user/change-password", async (req, res) => {
   if (payload.role === "teacher") {
     return res.status(403).json({ ok: false, error: "تغییر رمز معلم فقط توسط مدیر امکان‌پذیر است" });
   }
-  if (!['admin', 'student'].includes(payload.role)) {
+  if (payload.role !== "student") {
     return res.status(403).json({ ok: false, error: "دسترسی ندارید" });
   }
 
@@ -680,29 +674,24 @@ app.post("/api/user/change-password", async (req, res) => {
   if (!oldP || !newP || newP.length < 6) {
     return res.status(400).json({ ok: false, error: "رمز جدید باید حداقل ۶ کاراکتر باشد" });
   }
-  const table = payload.role === "admin" ? "admins" : "students";
-  const result = await pool.query(`SELECT password FROM ${table} WHERE id = $1`, [payload.id]);
-  if (!result.rows.length) return res.status(404).json({ ok: false, error: payload.role === "admin" ? "مدیر پیدا نشد" : "دانش‌آموز پیدا نشد" });
+  const result = await pool.query("SELECT password FROM students WHERE id = $1", [payload.id]);
+  if (!result.rows.length) return res.status(404).json({ ok: false, error: "دانش‌آموز پیدا نشد" });
   if (!(await bcrypt.compare(oldP, result.rows[0].password))) {
     return res.status(401).json({ ok: false, error: "رمز فعلی اشتباه است" });
   }
   const hashed = await bcrypt.hash(newP, 10);
   await pool.query(
-    `UPDATE ${table} SET password = $1, password_encrypted = $2,
+    `UPDATE students SET password = $1, password_encrypted = $2,
      must_change_password = false, password_last_changed = NOW() WHERE id = $3`,
     [hashed, encryptPassword(newP), payload.id]
   );
-  if (payload.role === "admin") {
-    await pool.query("UPDATE admins SET password_setup_completed=true WHERE id=$1", [payload.id]);
-  }
   res.json({ ok: true, message: "رمز با موفقیت تغییر یافت" });
 });
 
 // ================== پنل مدیر ==================
 app.get("/api/admin/teachers", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
   const result = await pool.query(`
-    SELECT t.id, t.username, t.school_name, t.display_name, t.phone, t.is_active,
-      t.must_change_password, t.created_at,
+    SELECT t.id, t.username, t.school_name, t.must_change_password, t.created_at,
       (SELECT COUNT(*) FROM classes WHERE teacher_id = t.id) AS class_count
     FROM teachers t WHERE t.admin_id = $1 ORDER BY t.id DESC
   `, [req.user.id]);
