@@ -30,6 +30,9 @@ const PRICE_TOMAN = 150000;
 const BUTTONS = {
   BUY: "🛒 خرید اشتراک",
   RENEW: "🔄 تمدید اشتراک",
+  CONNECT_ADMIN: "🔗 اتصال ربات به حساب مدیر",
+  CONNECT_TEACHER: "👨‍🏫 اتصال ربات به حساب معلم",
+  CONNECT_CANCEL: "❌ انصراف از اتصال",
   HELP: "📌 راهنمای خرید",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
@@ -233,6 +236,34 @@ function mainMenu() {
     resize_keyboard: true,
     is_persistent: true
   };
+}
+
+// منوی شروع و انتخاب نوع حساب برای اتصال ربات
+function accountConnectionMenu() {
+  return {
+    keyboard: [
+      [{ text: BUTTONS.CONNECT_ADMIN }],
+      [{ text: BUTTONS.CONNECT_TEACHER }],
+      [{ text: BUTTONS.HELP }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+function connectionInstruction(role) {
+  const accountTitle = role === "admin" ? "مدیر" : "معلم";
+  return (
+    `🔗 راهنمای اتصال ربات به حساب ${accountTitle}\n\n` +
+    "۱. از طریق اپلیکیشن وارد حساب خود شوید.\n" +
+    "۲. از قسمت بالا روی دکمه «دستیار روزانه» کلیک کنید تا پنل ربات باز شود.\n" +
+    "۳. از پنل بازشده روی دکمه «اتصال بله» کلیک کنید.\n" +
+    "۴. روی «تولید رمز ۶ رقمی» بزنید.\n" +
+    "۵. رمز تولیدشده را کپی کرده و همین‌جا در این چت ارسال کنید تا حساب شما متصل شود.\n\n" +
+    "⏳ توجه: رمز اتصال موقت است و پس از پایان اعتبار باید رمز تازه تولید کنید.\n" +
+    "برای لغو، دکمه «انصراف از اتصال» را بزنید.\n\n" +
+    "لطفاً اکنون رمز ۶ رقمی را ارسال کنید."
+  );
 }
 
 // کیبورد مالک
@@ -2630,7 +2661,7 @@ function normalizeDigits(value) {
     .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
 }
 
-async function handleAccountLinkCode(pool, token, message, rawText) {
+async function handleAccountLinkCode(pool, token, message, rawText, expectedRole = null) {
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
@@ -2655,6 +2686,12 @@ async function handleAccountLinkCode(pool, token, message, rawText) {
     }
 
     const linkCode = codeResult.rows[0];
+
+    if (expectedRole && linkCode.role !== expectedRole) {
+      await client.query("ROLLBACK");
+      await sendMessage(token, message.chat.id, `❌ این رمز برای حساب ${linkCode.role === "admin" ? "مدیر" : "معلم"} صادر شده است. لطفاً از گزینه درست اتصال استفاده کنید یا رمز متناسب با نقش خود تولید کنید.`);
+      return true;
+    }
 
     if (linkCode.consumed_at || new Date(linkCode.expires_at) <= new Date()) {
       await client.query("ROLLBACK");
@@ -2728,6 +2765,7 @@ async function handleAccountLinkCode(pool, token, message, rawText) {
   }
 
   if (linkedAccount) {
+    await clearState(pool, message.from.id);
     await sendMessage(
       token,
       message.chat.id,
@@ -2764,8 +2802,31 @@ async function handleMessage(pool, config, update, message) {
   const text = String(message.text || "").trim();
   const existingState = await getState(pool, userId);
 
+  // انتخاب نقش و دریافت رمز اتصال؛ نقش انتخاب‌شده با نقش رمز صادرشده تطبیق داده می‌شود.
+  if (existingState?.state === "connection_enter_code") {
+    if (text === BUTTONS.CONNECT_CANCEL || text === "/cancel") {
+      await clearState(pool, userId);
+      return sendMessage(config.token, userId, "عملیات اتصال لغو شد. برای شروع دوباره نوع حساب را انتخاب کنید.", accountConnectionMenu());
+    }
+    const expectedRole = existingState.data?.role;
+    if (await handleAccountLinkCode(pool, config.token, message, text, expectedRole)) {
+      return;
+    }
+    return sendMessage(config.token, userId, "⚠️ رمز باید دقیقاً ۶ رقم باشد. لطفاً رمز ۶ رقمی تولیدشده در پنل دستیار روزانه را ارسال کنید.");
+  }
+
   if (!existingState && await handleAccountLinkCode(pool, config.token, message, text)) {
     return;
+  }
+
+  if (text === BUTTONS.CONNECT_ADMIN || text === BUTTONS.CONNECT_TEACHER) {
+    const role = text === BUTTONS.CONNECT_ADMIN ? "admin" : "teacher";
+    await setState(pool, userId, "connection_enter_code", { role });
+    return sendMessage(config.token, userId, connectionInstruction(role), {
+      keyboard: [[{ text: BUTTONS.CONNECT_CANCEL }]],
+      resize_keyboard: true,
+      is_persistent: true
+    });
   }
 
   // کاربران متصل‌شده به حساب مدیر/معلم، منوی دستیار روزانه را دریافت می‌کنند.
@@ -2988,10 +3049,9 @@ async function handleMessage(pool, config, update, message) {
     return sendMessage(
       config.token,
       userId,
-      "🎓 به ربات مدیریت مدرسه خوش آمدید.\n\n" +
-      "از منوی زیر اشتراک را خریداری یا تمدید کنید.\n" +
-      "مبلغ اشتراک سالانه: ۱۵۰ هزار تومان",
-      mainMenu()
+      "🎓 به ربات دستیار روزانه مدرسه خوش آمدید.\n\n" +
+      "برای اتصال ربات به حساب خود، نوع حساب را انتخاب کنید:",
+      accountConnectionMenu()
     );
   }
 
