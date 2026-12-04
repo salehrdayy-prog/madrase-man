@@ -2,6 +2,28 @@
 import express from "express";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
+import {
+  createDailyTask,
+  getDailyTasks,
+  completeDailyTask,
+  getDailyDashboard,
+  getNotifications,
+  markNotificationRead,
+  getUserPreferences,
+  updateUserPreferences
+} from "./daily-assistant.js";
+import {
+  getClassSchedule,
+  getCalendarEvents,
+  saveCalendarEvent,
+  getAttendanceReminderSettings,
+  updateAttendanceReminderSettings,
+  getSchoolReport,
+  getTeacherPerformanceReport,
+  getDailyWorkspace,
+  broadcastSchoolNotification,
+  getSmartDailySummary
+} from "./daily-assistant-extended.js";
 
 const PRICE_TOMAN = 150000;
 
@@ -28,7 +50,25 @@ const BUTTONS = {
   BROADCAST: "📢 پیام همگانی",
   SETTINGS: "⚙️ تنظیمات",
   BACK: "🔙 بازگشت به منوی مالک",
-  CANCEL: "❌ لغو عملیات"
+  CANCEL: "❌ لغو عملیات",
+
+  DAILY_WORKSPACE: "🗂 میز کار",
+  DAILY_CALENDAR: "🗓 تقویم مدرسه",
+  DAILY_TASKS: "📌 وظایف",
+  DAILY_SCHEDULE: "📚 برنامه کلاسی",
+  DAILY_REPORTS: "📊 گزارش‌ها",
+  DAILY_SETTINGS: "⚙️ تنظیمات و یادآوری‌ها",
+  DAILY_ANNOUNCEMENTS: "📣 اعلام‌ها",
+  DAILY_LINK: "🔗 اتصال بله",
+  DAILY_HELP: "❔ راهنما",
+  DAILY_ADD_TASK: "➕ ثبت وظیفه",
+  DAILY_ADD_EVENT: "➕ ثبت رویداد",
+  DAILY_SEND_ANNOUNCEMENT: "📢 ارسال اعلام مدرسه",
+  DAILY_TOGGLE_MORNING: "🌅 تغییر خلاصه صبح",
+  DAILY_TOGGLE_REMINDER: "⏰ تغییر یادآوری‌ها",
+  DAILY_TOGGLE_EVENING: "🌙 تغییر خلاصه پایان روز",
+  DAILY_TOGGLE_ATTENDANCE: "📝 تغییر یادآور حضور و غیاب",
+  DAILY_BACK: "🔙 منوی دستیار روزانه"
 };
 
 const MEMBERSHIP_CALLBACK = "check_membership";
@@ -314,6 +354,295 @@ function managerTestMenu() {
     resize_keyboard: true,
     is_persistent: true
   };
+}
+
+// منوی کامل دستیار روزانه برای مدیر و معلمی که حساب سایت را به بله متصل کرده‌اند.
+function dailyAssistantMenu(role = "admin") {
+  const keyboard = [
+    [{ text: BUTTONS.DAILY_WORKSPACE }, { text: BUTTONS.DAILY_CALENDAR }],
+    [{ text: BUTTONS.DAILY_TASKS }, { text: BUTTONS.DAILY_SCHEDULE }],
+    [{ text: BUTTONS.DAILY_REPORTS }, { text: BUTTONS.DAILY_SETTINGS }],
+    [{ text: BUTTONS.DAILY_ANNOUNCEMENTS }, { text: BUTTONS.DAILY_LINK }],
+    [{ text: BUTTONS.DAILY_HELP }],
+    [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }]
+  ];
+  if (role === "teacher") {
+    // معلم همان منو را دارد؛ سطح دسترسی هر عملیات در سرویس‌های اصلی کنترل می‌شود.
+  }
+  return { keyboard, resize_keyboard: true, is_persistent: true };
+}
+
+function dailySubMenu(role = "admin") {
+  return {
+    keyboard: [
+      [{ text: BUTTONS.DAILY_BACK }],
+      [{ text: BUTTONS.DAILY_HELP }]
+    ],
+    resize_keyboard: true,
+    is_persistent: true
+  };
+}
+
+const DAILY_MENU_BUTTONS = new Set([
+  BUTTONS.DAILY_WORKSPACE, BUTTONS.DAILY_CALENDAR, BUTTONS.DAILY_TASKS,
+  BUTTONS.DAILY_SCHEDULE, BUTTONS.DAILY_REPORTS, BUTTONS.DAILY_SETTINGS,
+  BUTTONS.DAILY_ANNOUNCEMENTS, BUTTONS.DAILY_LINK, BUTTONS.DAILY_HELP,
+  BUTTONS.DAILY_ADD_TASK, BUTTONS.DAILY_ADD_EVENT,
+  BUTTONS.DAILY_SEND_ANNOUNCEMENT, BUTTONS.DAILY_TOGGLE_MORNING,
+  BUTTONS.DAILY_TOGGLE_REMINDER, BUTTONS.DAILY_TOGGLE_EVENING,
+  BUTTONS.DAILY_TOGGLE_ATTENDANCE, BUTTONS.DAILY_BACK
+]);
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function persianWeekday(day) {
+  return ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"][Number(day)] || "نامشخص";
+}
+
+function formatDateTime(value) {
+  if (!value) return "ثبت نشده";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
+}
+
+async function getBaleLinkedActor(pool, baleUserId) {
+  const result = await pool.query(
+    `SELECT school_id AS "schoolId", user_id AS "userId", role
+       FROM bale_account_links
+      WHERE bale_user_id=$1
+      LIMIT 1`,
+    [String(baleUserId)]
+  );
+  if (!result.rows.length) return null;
+  const row = result.rows[0];
+  if (!["admin", "teacher"].includes(String(row.role).toLowerCase())) return null;
+  return { schoolId: String(row.schoolId), userId: String(row.userId), role: String(row.role).toLowerCase() };
+}
+
+async function showDailyWorkspace(pool, token, userId, actor) {
+  const [workspace, dashboard, summary] = await Promise.all([
+    getDailyWorkspace(pool, actor),
+    getDailyDashboard(pool, actor),
+    getSmartDailySummary(pool, actor)
+  ]);
+  const pending = Number(dashboard.tasks?.pending || 0);
+  const unread = Number(dashboard.notifications?.unread || 0);
+  const schedule = (workspace.schedule || []).slice(0, 8).map(item =>
+    `• ${item.starts_at} تا ${item.ends_at} | ${item.subject || item.title} | ${item.class_name}`
+  ).join("\n") || "برای امروز برنامه کلاسی ثبت نشده است.";
+  const attendance = (workspace.attendance || []).filter(item => item.attendance_pending);
+  const insights = (summary.insights || []).map(item => `• ${item.title}: ${item.message}`).join("\n") || "موردی ثبت نشده است.";
+  return sendMessage(token, userId,
+    `🗂 میز کار روزانه\nتاریخ: ${workspace.date}\n\n` +
+    `📌 وظایف باز امروز: ${pending}\n🔔 اعلان‌های خوانده‌نشده: ${unread}\n` +
+    `📝 کلاس‌های دارای حضور و غیاب ناقص: ${attendance.length}\n\n` +
+    `📚 برنامه امروز:\n${schedule}\n\n` +
+    `💡 جمع‌بندی هوشمند:\n${insights}`,
+    dailyAssistantMenu(actor.role));
+}
+
+async function showDailyTasks(pool, token, userId, actor) {
+  const tasks = await getDailyTasks(pool, actor, { date: todayIso() });
+  const lines = tasks.slice(0, 20).map(task =>
+    `${task.status === "completed" ? "✅" : "⏳"} #${task.id} ${task.title}${task.description ? `\n   ${task.description}` : ""}${task.status === "pending" ? `\n   تکمیل: /daily_done_${task.id}` : ""}`
+  );
+  return sendMessage(token, userId,
+    `📌 وظایف امروز\n\n${lines.join("\n\n") || "برای امروز وظیفه‌ای ثبت نشده است."}\n\nبرای ثبت وظیفه جدید، دکمه «ثبت وظیفه» را بزنید.`,
+    { keyboard: [[{ text: BUTTONS.DAILY_ADD_TASK }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true });
+}
+
+async function showDailyCalendar(pool, token, userId, actor) {
+  const from = todayIso();
+  const toDate = new Date(`${from}T12:00:00Z`);
+  toDate.setUTCDate(toDate.getUTCDate() + 30);
+  const to = toDate.toISOString().slice(0, 10);
+  const events = await getCalendarEvents(pool, actor, { from, to });
+  const lines = events.slice(0, 25).map(event =>
+    `• ${formatDateTime(event.starts_at)} | ${event.title}${event.class_name ? ` (${event.class_name})` : ""}${event.description ? `\n  ${event.description}` : ""}`
+  );
+  const keyboard = actor.role === "admin"
+    ? { keyboard: [[{ text: BUTTONS.DAILY_ADD_EVENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
+    : dailySubMenu(actor.role);
+  return sendMessage(token, userId,
+    `🗓 تقویم مدرسه\nرویدادهای ۳۰ روز آینده:\n\n${lines.join("\n\n") || "رویدادی برای این بازه ثبت نشده است."}`,
+    keyboard);
+}
+
+async function showDailySchedule(pool, token, userId, actor) {
+  const weekday = new Date(`${todayIso()}T00:00:00Z`).getUTCDay();
+  const rows = await getClassSchedule(pool, actor, { weekday });
+  const lines = rows.map(row =>
+    `• ${row.starts_at} تا ${row.ends_at} | ${row.subject || row.title}\n  کلاس: ${row.class_name}${row.room ? ` | اتاق: ${row.room}` : ""}${actor.role === "admin" ? ` | معلم: ${row.teacher_name}` : ""}`
+  );
+  return sendMessage(token, userId,
+    `📚 برنامه کلاسی امروز (${persianWeekday(weekday)})\n\n${lines.join("\n\n") || "برای امروز برنامه‌ای ثبت نشده است."}`,
+    dailySubMenu(actor.role));
+}
+
+async function showDailyReports(pool, token, userId, actor) {
+  const report = await getSchoolReport(pool, actor, { period: "daily" });
+  let message = `📊 گزارش روزانه\nاز ${report.from} تا ${report.to}\n\n` +
+    `🏫 تعداد کلاس‌ها: ${report.overview.classes}\n👨‍🎓 تعداد دانش‌آموزان: ${report.overview.students}\n` +
+    `📝 رکوردهای حضور و غیاب: ${report.overview.attendanceRecords}\n` +
+    `📈 نرخ حضور ثبت‌شده: ${report.overview.attendanceRate == null ? "اطلاعات کافی نیست" : `${report.overview.attendanceRate}%`}\n` +
+    `📚 تکالیف ایجادشده: ${report.overview.assignmentsCreated}\n` +
+    `⭐ میانگین نمرات: ${report.overview.averageGrade == null ? "اطلاعات کافی نیست" : report.overview.averageGrade}`;
+  if (actor.role === "admin") {
+    const performance = await getTeacherPerformanceReport(pool, actor, { period: "monthly" });
+    const teachers = performance.teachers.slice(0, 10).map(item =>
+      `• ${item.teacher_name}: ${item.classes_count} کلاس، ${item.students_count} دانش‌آموز، ${item.daily_activities} فعالیت`
+    ).join("\n");
+    message += `\n\n👩‍🏫 عملکرد معلمان در ماه جاری:\n${teachers || "اطلاعاتی ثبت نشده است."}`;
+  }
+  return sendMessage(token, userId, message, dailySubMenu(actor.role));
+}
+
+async function showDailySettings(pool, token, userId, actor) {
+  const prefs = await getUserPreferences(pool, actor);
+  let message = `⚙️ تنظیمات دستیار روزانه\n\n` +
+    `🌅 خلاصه صبح: ${prefs.morning_enabled ? "روشن" : "خاموش"} (${String(prefs.morning_time).slice(0,5)})\n` +
+    `⏰ یادآوری‌ها: ${prefs.reminder_enabled ? "روشن" : "خاموش"} (${String(prefs.reminder_time).slice(0,5)})\n` +
+    `🌙 خلاصه پایان روز: ${prefs.evening_enabled ? "روشن" : "خاموش"} (${String(prefs.evening_time).slice(0,5)})\n` +
+    `🌍 منطقه زمانی: ${prefs.timezone}`;
+  const keyboard = [
+    [{ text: BUTTONS.DAILY_TOGGLE_MORNING }],
+    [{ text: BUTTONS.DAILY_TOGGLE_REMINDER }],
+    [{ text: BUTTONS.DAILY_TOGGLE_EVENING }]
+  ];
+  if (actor.role === "teacher") {
+    const attendance = await getAttendanceReminderSettings(pool, actor);
+    message += `\n\n📝 یادآور حضور و غیاب: ${attendance.enabled ? "روشن" : "خاموش"} (${String(attendance.reminder_time).slice(0,5)})`;
+    keyboard.push([{ text: BUTTONS.DAILY_TOGGLE_ATTENDANCE }]);
+  }
+  keyboard.push([{ text: BUTTONS.DAILY_BACK }]);
+  return sendMessage(token, userId, message, { keyboard, resize_keyboard: true, is_persistent: true });
+}
+
+async function showDailyAnnouncements(pool, token, userId, actor) {
+  const notifications = await getNotifications(pool, actor, { limit: 15 });
+  const lines = notifications.map(item =>
+    `${item.read_at ? "📖" : "🔔"} #${item.id} ${item.title}\n${item.message}`
+  );
+  const keyboard = actor.role === "admin"
+    ? { keyboard: [[{ text: BUTTONS.DAILY_SEND_ANNOUNCEMENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
+    : dailySubMenu(actor.role);
+  return sendMessage(token, userId,
+    `📣 اعلام‌ها و اعلان‌های مدرسه\n\n${lines.join("\n\n") || "اعلان ارسال‌شده‌ای برای نمایش وجود ندارد."}`,
+    keyboard);
+}
+
+async function handleDailyAssistantState(pool, token, userId, actor, message, state) {
+  const text = String(message.text || "").trim();
+  const data = state.data || {};
+  if (state.state === "daily_task_title") {
+    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان وظیفه را کوتاه‌تر و معتبر وارد کنید.");
+    await setState(pool, userId, "daily_task_description", { title: text });
+    return sendMessage(token, userId, "توضیحات وظیفه را وارد کنید؛ اگر توضیحی ندارد، فقط - بفرستید.");
+  }
+  if (state.state === "daily_task_description") {
+    const task = await createDailyTask(pool, actor, {
+      title: data.title, description: text === "-" ? "" : text, dueDate: todayIso()
+    });
+    await clearState(pool, userId);
+    return sendMessage(token, userId, `✅ وظیفه «${task.title}» با شناسه ${task.id} ثبت شد.`, dailyAssistantMenu(actor.role));
+  }
+  if (state.state === "daily_announcement_title") {
+    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "ارسال اعلام همگانی فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role)); }
+    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان اعلام را معتبر وارد کنید.");
+    await setState(pool, userId, "daily_announcement_message", { title: text });
+    return sendMessage(token, userId, "متن اعلام مدرسه را وارد کنید:");
+  }
+  if (state.state === "daily_announcement_message") {
+    const result = await broadcastSchoolNotification(pool, actor, { title: data.title, message: text, includeAdmin: true });
+    await clearState(pool, userId);
+    return sendMessage(token, userId, `✅ اعلام مدرسه ثبت شد و برای ${result.recipients} معلم در صف اعلان قرار گرفت.`, dailyAssistantMenu(actor.role));
+  }
+  if (state.state === "daily_event_title") {
+    if (actor.role !== "admin") { await clearState(pool, userId); return sendMessage(token, userId, "ثبت رویداد تقویم فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role)); }
+    if (!text || text.length > 180) return sendMessage(token, userId, "عنوان رویداد را معتبر وارد کنید.");
+    await setState(pool, userId, "daily_event_datetime", { title: text });
+    return sendMessage(token, userId, "تاریخ و ساعت شروع را به شکل زیر وارد کنید:\n2026-12-10 09:30");
+  }
+  if (state.state === "daily_event_datetime") {
+    const match = text.match(/^(\d{4}-\d{2}-\d{2})\s+([0-2]\d:[0-5]\d)$/);
+    if (!match) return sendMessage(token, userId, "قالب تاریخ یا ساعت درست نیست. نمونه: 2026-12-10 09:30");
+    const startsAt = new Date(`${match[1]}T${match[2]}:00+03:30`);
+    if (Number.isNaN(startsAt.getTime()) || startsAt <= new Date()) return sendMessage(token, userId, "زمان رویداد باید معتبر و در آینده باشد.");
+    const event = await saveCalendarEvent(pool, actor, { title: data.title, startsAt: startsAt.toISOString(), visibility: "school" });
+    await clearState(pool, userId);
+    return sendMessage(token, userId, `✅ رویداد «${event.title}» در تقویم مدرسه ثبت شد.`, dailyAssistantMenu(actor.role));
+  }
+  return false;
+}
+
+async function handleDailyAssistantMenu(pool, token, userId, actor, text, message, state) {
+  if (text === "/cancel" || text === BUTTONS.CANCEL || text === BUTTONS.DAILY_BACK) {
+    await clearState(pool, userId);
+    return sendMessage(token, userId, "به منوی دستیار روزانه برگشتید.", dailyAssistantMenu(actor.role));
+  }
+  if (state?.state?.startsWith("daily_")) {
+    return handleDailyAssistantState(pool, token, userId, actor, message, state);
+  }
+  if (text === "/start") {
+    await clearState(pool, userId);
+    return sendMessage(token, userId,
+      `🎓 دستیار روزانه مدرسه\nنقش متصل‌شده: ${actor.role === "admin" ? "مدیر" : "معلم"}\nاز منوی زیر استفاده کنید.`,
+      dailyAssistantMenu(actor.role));
+  }
+  if (text === BUTTONS.DAILY_WORKSPACE) return showDailyWorkspace(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_CALENDAR) return showDailyCalendar(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_TASKS) return showDailyTasks(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_SCHEDULE) return showDailySchedule(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_REPORTS) return showDailyReports(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_SETTINGS) return showDailySettings(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_ANNOUNCEMENTS) return showDailyAnnouncements(pool, token, userId, actor);
+  if (text === BUTTONS.DAILY_LINK) {
+    const result = await pool.query("SELECT updated_at FROM bale_account_links WHERE school_id=$1 AND user_id=$2 AND role=$3 LIMIT 1", [actor.schoolId, actor.userId, actor.role]);
+    return sendMessage(token, userId,
+      `🔗 اتصال بله فعال است.\nنقش: ${actor.role === "admin" ? "مدیر" : "معلم"}\nآخرین به‌روزرسانی اتصال: ${result.rows[0]?.updated_at ? formatDateTime(result.rows[0].updated_at) : "ثبت نشده"}\n\nبرای انتقال اتصال به حساب بله دیگر، ابتدا از پنل سایت کد اتصال تازه دریافت کنید.`,
+      dailyAssistantMenu(actor.role));
+  }
+  if (text === BUTTONS.DAILY_HELP || text === "/dailyhelp") {
+    return sendMessage(token, userId,
+      "❔ راهنمای دستیار روزانه\n\n🗂 میز کار: خلاصه وضعیت امروز\n🗓 تقویم: رویدادهای مدرسه\n📌 وظایف: مشاهده و ثبت وظیفه\n📚 برنامه کلاسی: برنامه امروز\n📊 گزارش‌ها: گزارش روزانه و عملکرد معلمان\n⚙️ تنظیمات: خلاصه‌ها و یادآوری‌ها\n📣 اعلام‌ها: مشاهده اعلان‌ها و ارسال اعلام (مدیر)\n🔗 اتصال بله: وضعیت اتصال حساب\n\nبرای تکمیل وظیفه از دستور /daily_done_شناسه استفاده کنید.",
+      dailyAssistantMenu(actor.role));
+  }
+  if (text === BUTTONS.DAILY_ADD_TASK) {
+    await setState(pool, userId, "daily_task_title", {});
+    return sendMessage(token, userId, "عنوان وظیفه جدید را وارد کنید:");
+  }
+  if (text === BUTTONS.DAILY_ADD_EVENT) {
+    if (actor.role !== "admin") return sendMessage(token, userId, "ثبت رویداد تقویم فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role));
+    await setState(pool, userId, "daily_event_title", {});
+    return sendMessage(token, userId, "عنوان رویداد مدرسه را وارد کنید:");
+  }
+  if (text === BUTTONS.DAILY_SEND_ANNOUNCEMENT) {
+    if (actor.role !== "admin") return sendMessage(token, userId, "ارسال اعلام همگانی فقط برای مدیر مجاز است.", dailyAssistantMenu(actor.role));
+    await setState(pool, userId, "daily_announcement_title", {});
+    return sendMessage(token, userId, "عنوان اعلام مدرسه را وارد کنید:");
+  }
+  if (text === BUTTONS.DAILY_TOGGLE_MORNING || text === BUTTONS.DAILY_TOGGLE_REMINDER || text === BUTTONS.DAILY_TOGGLE_EVENING) {
+    const prefs = await getUserPreferences(pool, actor);
+    const key = text === BUTTONS.DAILY_TOGGLE_MORNING ? "morning_enabled" : text === BUTTONS.DAILY_TOGGLE_REMINDER ? "reminder_enabled" : "evening_enabled";
+    const updated = await updateUserPreferences(pool, actor, { [key]: !prefs[key] });
+    await showDailySettings(pool, token, userId, actor);
+    return sendMessage(token, userId, `✅ تنظیم ${key === "morning_enabled" ? "خلاصه صبح" : key === "reminder_enabled" ? "یادآوری‌ها" : "خلاصه پایان روز"} ${updated[key] ? "روشن" : "خاموش"} شد.`);
+  }
+  if (text === BUTTONS.DAILY_TOGGLE_ATTENDANCE) {
+    if (actor.role !== "teacher") return sendMessage(token, userId, "این یادآور مخصوص معلمان است.", dailyAssistantMenu(actor.role));
+    const settings = await getAttendanceReminderSettings(pool, actor);
+    const updated = await updateAttendanceReminderSettings(pool, actor, { enabled: !settings.enabled, reminderTime: String(settings.reminder_time).slice(0,5), weekdays: settings.weekdays });
+    return sendMessage(token, userId, `✅ یادآور حضور و غیاب ${updated.enabled ? "روشن" : "خاموش"} شد.`, dailyAssistantMenu(actor.role));
+  }
+  const doneMatch = text.match(/^\/daily_done_(\d+)$/);
+  if (doneMatch) {
+    const task = await completeDailyTask(pool, actor, Number(doneMatch[1]));
+    return sendMessage(token, userId, `✅ وظیفه شماره ${task.id} تکمیل شد.`, dailyAssistantMenu(actor.role));
+  }
+  return false;
 }
 
 async function createTables(pool) {
@@ -2402,7 +2731,8 @@ async function handleAccountLinkCode(pool, token, message, rawText) {
     await sendMessage(
       token,
       message.chat.id,
-      `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.`
+      `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.\n\nمنوی دستیار روزانه برای شما فعال شد.`,
+      dailyAssistantMenu(linkedAccount.role)
     );
     return true;
   }
@@ -2436,6 +2766,29 @@ async function handleMessage(pool, config, update, message) {
 
   if (!existingState && await handleAccountLinkCode(pool, config.token, message, text)) {
     return;
+  }
+
+  // کاربران متصل‌شده به حساب مدیر/معلم، منوی دستیار روزانه را دریافت می‌کنند.
+  // مالک اصلی همچنان از پنل مالک و پنل آزمایشی جداگانه استفاده می‌کند.
+  if (userId !== String(config.ownerId)) {
+    const linkedActor = await getBaleLinkedActor(pool, userId);
+    if (linkedActor) {
+      if (text === BUTTONS.BUY || text === BUTTONS.RENEW) {
+        // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
+      } else if (text === "/start" || DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
+        try {
+          return await handleDailyAssistantMenu(
+            pool, config.token, userId, linkedActor, text, message, existingState
+          );
+        } catch (error) {
+          console.error("Bale daily assistant menu error:", error);
+          await clearState(pool, userId);
+          return sendMessage(config.token, userId,
+            `⚠️ انجام عملیات دستیار روزانه ناموفق بود.\n${error.message}`,
+            dailyAssistantMenu(linkedActor.role));
+        }
+      }
+    }
   }
 
   // مالک از عضویت اجباری مستثنا است.
