@@ -33,6 +33,8 @@ const BUTTONS = {
   CONNECT_ADMIN: "🔗 اتصال ربات به حساب مدیر",
   CONNECT_TEACHER: "👨‍🏫 اتصال ربات به حساب معلم",
   CONNECT_CANCEL: "❌ انصراف از اتصال",
+  SELECT_ADMIN_ROLE: "👑 ورود با نقش مدیر",
+  SELECT_TEACHER_ROLE: "👨‍🏫 ورود با نقش معلم",
   HELP: "📌 راهنمای خرید",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
@@ -439,18 +441,43 @@ function formatDateTime(value) {
   return date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" });
 }
 
-async function getBaleLinkedActor(pool, baleUserId) {
+async function getBaleLinkedActors(pool, baleUserId) {
   const result = await pool.query(
     `SELECT school_id AS "schoolId", user_id AS "userId", role
        FROM bale_account_links
       WHERE bale_user_id=$1
-      LIMIT 1`,
+      ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
     [String(baleUserId)]
   );
-  if (!result.rows.length) return null;
-  const row = result.rows[0];
-  if (!["admin", "teacher"].includes(String(row.role).toLowerCase())) return null;
-  return { schoolId: String(row.schoolId), userId: String(row.userId), role: String(row.role).toLowerCase() };
+  return result.rows
+    .filter(row => ["admin", "teacher"].includes(String(row.role).toLowerCase()))
+    .map(row => ({ schoolId: String(row.schoolId), userId: String(row.userId), role: String(row.role).toLowerCase() }));
+}
+
+async function getActiveBaleActor(pool, baleUserId, actors) {
+  if (!actors.length) return null;
+  const selected = await pool.query(
+    `SELECT role, school_id AS "schoolId", user_id AS "userId"
+       FROM bale_user_active_roles WHERE bale_user_id=$1 LIMIT 1`,
+    [String(baleUserId)]
+  );
+  if (selected.rows.length) {
+    const row = selected.rows[0];
+    const match = actors.find(actor => actor.role === row.role && actor.schoolId === String(row.schoolId) && actor.userId === String(row.userId));
+    if (match) return match;
+  }
+  return actors[0];
+}
+
+async function setActiveBaleActor(pool, baleUserId, actor) {
+  await pool.query(
+    `INSERT INTO bale_user_active_roles (bale_user_id, school_id, user_id, role, updated_at)
+     VALUES ($1,$2,$3,$4,NOW())
+     ON CONFLICT (bale_user_id) DO UPDATE SET
+       school_id=EXCLUDED.school_id, user_id=EXCLUDED.user_id,
+       role=EXCLUDED.role, updated_at=NOW()`,
+    [String(baleUserId), actor.schoolId, actor.userId, actor.role]
+  );
 }
 
 async function showDailyWorkspace(pool, token, userId, actor) {
@@ -761,11 +788,25 @@ async function createTables(pool) {
       school_id BIGINT NOT NULL,
       user_id TEXT NOT NULL,
       role TEXT NOT NULL CHECK (role IN ('admin', 'teacher')),
-      bale_user_id TEXT NOT NULL UNIQUE,
+      bale_user_id TEXT NOT NULL,
       bale_chat_id TEXT NOT NULL,
       linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (school_id, user_id, role)
+    );
+
+    ALTER TABLE bale_account_links
+      DROP CONSTRAINT IF EXISTS bale_account_links_bale_user_id_key;
+
+    CREATE INDEX IF NOT EXISTS idx_bale_account_links_bale_user
+      ON bale_account_links (bale_user_id);
+
+    CREATE TABLE IF NOT EXISTS bale_user_active_roles (
+      bale_user_id TEXT PRIMARY KEY,
+      school_id BIGINT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin','teacher')),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
     INSERT INTO bale_bot_settings(setting_key, setting_value)
@@ -2766,12 +2807,29 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
 
   if (linkedAccount) {
     await clearState(pool, message.from.id);
-    await sendMessage(
-      token,
-      message.chat.id,
-      `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.\n\nمنوی دستیار روزانه برای شما فعال شد.`,
-      dailyAssistantMenu(linkedAccount.role)
-    );
+    const actors = await getBaleLinkedActors(pool, message.from.id);
+    const current = actors.find(actor => actor.role === linkedAccount.role);
+    if (current) await setActiveBaleActor(pool, message.from.id, current);
+    if (actors.length > 1) {
+      await sendMessage(
+        token, message.chat.id,
+        `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت متصل شد.\nهر دو نقش به این ربات متصل هستند. برای ورود، نقش موردنظر را انتخاب کنید.\n\nاگر هنوز نقش دیگری را متصل نکرده‌اید، می‌توانید آن را هم از دکمه‌های اتصال اضافه کنید.`,
+        {
+          keyboard: [
+            [{ text: BUTTONS.SELECT_ADMIN_ROLE }],
+            [{ text: BUTTONS.SELECT_TEACHER_ROLE }],
+            [{ text: BUTTONS.CONNECT_ADMIN }],
+            [{ text: BUTTONS.CONNECT_TEACHER }]
+          ], resize_keyboard: true, is_persistent: true
+        }
+      );
+    } else {
+      await sendMessage(
+        token, message.chat.id,
+        `✅ حساب ${linkedAccount.role === "admin" ? "مدیر" : "معلم"} با موفقیت به ربات بله متصل شد.\nاز این پس اعلان‌ها و خلاصه‌های دستیار روزانه به همین حساب ارسال می‌شوند.\n\nبرای اتصال نقش دیگر نیز می‌توانید از دکمه اتصال مربوطه استفاده کنید.`,
+        dailyAssistantMenu(linkedAccount.role)
+      );
+    }
     return true;
   }
 
@@ -2812,7 +2870,7 @@ async function handleMessage(pool, config, update, message) {
     if (await handleAccountLinkCode(pool, config.token, message, text, expectedRole)) {
       return;
     }
-    return sendMessage(config.token, userId, "⚠️ رمز باید دقیقاً ۶ رقم باشد. لطفاً رمز ۶ رقمی تولیدشده در پنل دستیار روزانه را ارسال کنید.");
+    return sendMessage(config.token, userId, "⚠️ کد واردشده معتبر نیست. لطفاً کد ۶ رقمی تازه‌ای که از پنل دستیار روزانه تولید کرده‌اید ارسال کنید؛ ممکن است کد اشتباه یا منقضی شده باشد.");
   }
 
   if (!existingState && await handleAccountLinkCode(pool, config.token, message, text)) {
@@ -2829,24 +2887,55 @@ async function handleMessage(pool, config, update, message) {
     });
   }
 
-  // کاربران متصل‌شده به حساب مدیر/معلم، منوی دستیار روزانه را دریافت می‌کنند.
-  // مالک اصلی همچنان از پنل مالک و پنل آزمایشی جداگانه استفاده می‌کند.
+  // هر شناسه بله می‌تواند هم‌زمان چند نقش (مدیر و معلم) داشته باشد.
   if (userId !== String(config.ownerId)) {
-    const linkedActor = await getBaleLinkedActor(pool, userId);
-    if (linkedActor) {
+    const linkedActors = await getBaleLinkedActors(pool, userId);
+    if (linkedActors.length) {
+      if (text === BUTTONS.CONNECT_ADMIN || text === BUTTONS.CONNECT_TEACHER) {
+        const role = text === BUTTONS.CONNECT_ADMIN ? "admin" : "teacher";
+        await setState(pool, userId, "connection_enter_code", { role });
+        return sendMessage(config.token, userId, connectionInstruction(role), {
+          keyboard: [[{ text: BUTTONS.CONNECT_CANCEL }]], resize_keyboard: true, is_persistent: true
+        });
+      }
+      if (text === BUTTONS.SELECT_ADMIN_ROLE || text === BUTTONS.SELECT_TEACHER_ROLE) {
+        const role = text === BUTTONS.SELECT_ADMIN_ROLE ? "admin" : "teacher";
+        const selectedActor = linkedActors.find(actor => actor.role === role);
+        if (!selectedActor) {
+          return sendMessage(config.token, userId,
+            `⚠️ هنوز حساب ${role === "admin" ? "مدیر" : "معلم"} را متصل نکرده‌اید. ابتدا دکمه اتصال همان نقش را بزنید.`,
+            dailyAssistantMenu(linkedActors[0].role));
+        }
+        await setActiveBaleActor(pool, userId, selectedActor);
+        await clearState(pool, userId);
+        return sendMessage(config.token, userId,
+          `✅ نقش فعال شما تغییر کرد: ${role === "admin" ? "مدیر" : "معلم"}`, dailyAssistantMenu(role));
+      }
+      if (text === "/start") {
+        await clearState(pool, userId);
+        if (linkedActors.length > 1) {
+          return sendMessage(config.token, userId,
+            "🎓 به دستیار روزانه مدرسه خوش آمدید.\nهر دو نقش مدیر و معلم به این حساب بله متصل هستند. نقش موردنظر را انتخاب کنید:",
+            { keyboard: [[{ text: BUTTONS.SELECT_ADMIN_ROLE }], [{ text: BUTTONS.SELECT_TEACHER_ROLE }], [{ text: BUTTONS.CONNECT_ADMIN }], [{ text: BUTTONS.CONNECT_TEACHER }]], resize_keyboard: true, is_persistent: true });
+        }
+        const onlyActor = linkedActors[0];
+        await setActiveBaleActor(pool, userId, onlyActor);
+        return sendMessage(config.token, userId,
+          `🎓 دستیار روزانه مدرسه\nنقش متصل‌شده: ${onlyActor.role === "admin" ? "مدیر" : "معلم"}`, dailyAssistantMenu(onlyActor.role));
+      }
       if (text === BUTTONS.BUY || text === BUTTONS.RENEW) {
         // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
-      } else if (text === "/start" || DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
-        try {
-          return await handleDailyAssistantMenu(
-            pool, config.token, userId, linkedActor, text, message, existingState
-          );
-        } catch (error) {
-          console.error("Bale daily assistant menu error:", error);
-          await clearState(pool, userId);
-          return sendMessage(config.token, userId,
-            `⚠️ انجام عملیات دستیار روزانه ناموفق بود.\n${error.message}`,
-            dailyAssistantMenu(linkedActor.role));
+      } else {
+        const linkedActor = await getActiveBaleActor(pool, userId, linkedActors);
+        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
+          try {
+            return await handleDailyAssistantMenu(pool, config.token, userId, linkedActor, text, message, existingState);
+          } catch (error) {
+            console.error("Bale daily assistant menu error:", error);
+            await clearState(pool, userId);
+            return sendMessage(config.token, userId,
+              `⚠️ انجام عملیات دستیار روزانه ناموفق بود.\n${error.message}`, dailyAssistantMenu(linkedActor.role));
+          }
         }
       }
     }
