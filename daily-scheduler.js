@@ -89,6 +89,11 @@ export function startDailyScheduler({
             ON l.school_id=n.school_id AND l.user_id=n.user_id AND l.role=n.role
          WHERE n.status = 'pending'
            AND (n.scheduled_at IS NULL OR n.scheduled_at <= NOW())
+           AND (n.role='admin' OR EXISTS (
+             SELECT 1 FROM teachers t
+             WHERE t.id::text=n.user_id AND t.admin_id=n.school_id
+               AND COALESCE(t.is_active, TRUE)=TRUE
+           ))
          ORDER BY COALESCE(n.scheduled_at,NOW()) ASC
          FOR UPDATE OF n SKIP LOCKED
          LIMIT 50
@@ -223,6 +228,11 @@ export function startDailyScheduler({
         SELECT 1 FROM bale_account_links l
          WHERE l.school_id=p.school_id AND l.user_id=p.user_id AND l.role=p.role
       )
+        AND (p.role='admin' OR EXISTS (
+          SELECT 1 FROM teachers t
+          WHERE t.id::text=p.user_id AND t.admin_id=p.school_id
+            AND COALESCE(t.is_active, TRUE)=TRUE
+        ))
     `);
 
     for (const user of result.rows) {
