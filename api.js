@@ -1,5 +1,6 @@
-// api.js — کلاینت API برای سامانه مدیریت مدرسه
-const API_BASE = "https://YOUR-APP.onrender.com/api";  // ← آدرس Render خودت رو بذار
+// api.js — کلاینت یکپارچه API سامانه هوشمند مدیریت مدرسه
+// تمام درخواست‌ها از API بک‌اند اصلی روی Render عبور می‌کنند.
+const API_BASE = "https://madrase-man.onrender.com/api";
 
 function getToken() {
   return localStorage.getItem("authToken") || null;
@@ -10,179 +11,145 @@ function setToken(token) {
   else localStorage.removeItem("authToken");
 }
 
-async function apiRequest(endpoint, method = "GET", body = null) {
+async function apiRequest(endpoint, method = "GET", body = null, options = {}) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 60000);
-
+  const timeoutId = setTimeout(() => controller.abort(), options.timeout || 60000);
   try {
     const token = getToken();
-    const reqOptions = {
+    const headers = { Accept: "application/json" };
+    if (body !== null) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${API_BASE}${endpoint}`, {
       method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      signal: controller.signal,
-    };
-    if (body) reqOptions.body = JSON.stringify(body);
-
-    const res = await fetch(`${API_BASE}${endpoint}`, reqOptions);
-    const text = await res.text();
-
+      headers,
+      body: body === null ? undefined : JSON.stringify(body),
+      signal: controller.signal
+    });
+    const raw = await response.text();
     let data;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      if (res.status === 502 || res.status === 503 || res.status === 504) {
-        return { ok: false, error: "سرور در حال بیدار شدن است" };
-      }
-      return { ok: false, error: "پاسخ نامعتبر از سرور" };
+    try { data = raw ? JSON.parse(raw) : {}; }
+    catch {
+      return { ok: false, error: response.status >= 502 ? "سرور در حال راه‌اندازی است؛ کمی بعد دوباره تلاش کنید." : "پاسخ سرور قابل‌خواندن نیست.", status: response.status };
     }
-
-    if (!res.ok) {
-      return { ok: false, error: data.error || "خطا", status: res.status, data };
+    if (!response.ok) {
+      return { ok: false, error: data.error || data.message || "درخواست ناموفق بود.", status: response.status, data };
     }
-
-    return { ok: true, data };
-  } catch (err) {
-    if (err.name === "AbortError") return { ok: false, error: "سرور پاسخ نداد" };
-    return { ok: false, error: "خطای شبکه: " + err.message };
+    return { ok: true, data, status: response.status };
+  } catch (error) {
+    return { ok: false, error: error.name === "AbortError" ? "زمان پاسخ‌گویی سرور تمام شد." : `خطای شبکه: ${error.message}` };
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
-// ===== Setup اولیه =====
-async function setupAdmin(ownerSecret, username, password, schoolName) {
-  return apiRequest("/setup/admin", "POST", { ownerSecret, username, password, schoolName });
+function apiQuery(path, values = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString();
+  return suffix ? `${path}?${suffix}` : path;
 }
 
-// ===== ورود =====
+// راه‌اندازی و ورود
+const setupAdmin = (ownerSecret, username, password, schoolName) =>
+  apiRequest("/setup/admin", "POST", { ownerSecret, username, password, schoolName });
 async function loginAdmin(username, password) {
-  const res = await apiRequest("/login/admin", "POST", { username, password });
-  if (res.ok && res.data.token) setToken(res.data.token);
-  return res;
+  const result = await apiRequest("/login/admin", "POST", { username, password });
+  if (result.ok && result.data.token) setToken(result.data.token);
+  return result;
 }
-
-async function loginTeacher(username, password) {
-  const res = await apiRequest("/login/teacher", "POST", { username, password });
-  if (res.ok && res.data.token) setToken(res.data.token);
-  return res;
+async function loginTeacher(schoolName, username, password) {
+  const result = await apiRequest("/login/teacher", "POST", { schoolName, username, password });
+  if (result.ok && result.data.token) setToken(result.data.token);
+  return result;
 }
-
 async function loginStudent(className, name, password) {
-  const res = await apiRequest("/login/student", "POST", { className, name, password });
-  if (res.ok && res.data.token) setToken(res.data.token);
-  return res;
+  const result = await apiRequest("/login/student", "POST", { className, name, password });
+  if (result.ok && result.data.token) setToken(result.data.token);
+  return result;
 }
-
 function logout() {
   setToken(null);
   localStorage.removeItem("currentUser");
   window.location.href = "index.html";
 }
 
-// ===== مدیر =====
-async function activateSubscription(code) {
-  return apiRequest("/admin/activate", "POST", { code });
-}
-async function getAllTeachers() {
-  return apiRequest("/admin/teachers");
-}
-async function createTeacher(username, password, schoolName) {
-  return apiRequest("/admin/teachers", "POST", { username, password, schoolName });
-}
-async function deleteTeacher(id) {
-  return apiRequest(`/admin/teachers/${id}`, "DELETE");
-}
-async function getAdminReport() {
-  return apiRequest("/admin/report");
-}
+// مدیر مدرسه
+const getAllTeachers = () => apiRequest("/admin/teachers");
+const createTeacher = (username, password, schoolName) => apiRequest("/admin/teachers", "POST", { username, password, schoolName });
+const deleteTeacher = id => apiRequest(`/admin/teachers/${encodeURIComponent(id)}`, "DELETE");
+const getTeacherDetails = id => apiRequest(`/admin/teacher-details/${encodeURIComponent(id)}`);
+const showTeacherPassword = (id, adminPassword) => apiRequest(`/admin/teachers/${encodeURIComponent(id)}/password`, "POST", { adminPassword });
+const resetTeacherPassword = (id, adminPassword, newPassword = "") => apiRequest(`/admin/teachers/${encodeURIComponent(id)}/reset-password`, "POST", { adminPassword, newPassword });
+const showStudentPasswordAsAdmin = (id, adminPassword) => apiRequest(`/admin/students/${encodeURIComponent(id)}/password`, "POST", { adminPassword });
 
-// ===== معلم: کلاس‌ها =====
-async function getTeacherClasses() {
-  return apiRequest("/teacher/classes");
-}
-async function createClass(name, subject) {
-  return apiRequest("/teacher/classes", "POST", { name, subject });
-}
-async function deleteClass(id) {
-  return apiRequest(`/teacher/classes/${id}`, "DELETE");
-}
+// کلاس‌ها و دانش‌آموزان معلم
+const getTeacherClasses = () => apiRequest("/teacher/classes");
+const getTeacherClass = id => apiRequest(`/teacher/classes/${encodeURIComponent(id)}`);
+const createClass = (name, subject) => apiRequest("/teacher/classes", "POST", { name, subject });
+const updateClass = (id, name, subject) => apiRequest(`/teacher/classes/${encodeURIComponent(id)}`, "PUT", { name, subject });
+const deleteClass = id => apiRequest(`/teacher/classes/${encodeURIComponent(id)}`, "DELETE");
+const getClassStudents = classId => apiRequest(`/teacher/classes/${encodeURIComponent(classId)}/students`);
+const createStudents = (classId, names) => apiRequest(`/teacher/classes/${encodeURIComponent(classId)}/students`, "POST", { names });
+const deleteStudent = id => apiRequest(`/teacher/students/${encodeURIComponent(id)}`, "DELETE");
+const showStudentPasswordAsTeacher = (id, teacherPassword) => apiRequest(`/teacher/students/${encodeURIComponent(id)}/password`, "POST", { teacherPassword });
+const resetStudentPassword = id => apiRequest(`/teacher/reset-student-password/${encodeURIComponent(id)}`, "POST", {});
 
-// ===== معلم: دانش‌آموزان =====
-async function getClassStudents(classId) {
-  return apiRequest(`/teacher/classes/${classId}/students`);
-}
-async function createStudent(classId, name, password) {
-  return apiRequest(`/teacher/classes/${classId}/students`, "POST", { name, password });
-}
-async function deleteStudent(id) {
-  return apiRequest(`/teacher/students/${id}`, "DELETE");
-}
+// نمرات، حضور و غیاب و گزارش‌ها
+const getClassGrades = classId => apiRequest(`/teacher/classes/${encodeURIComponent(classId)}/grades`);
+const addGrade = (classId, studentId, grade, date) => apiRequest(`/teacher/classes/${encodeURIComponent(classId)}/grades`, "POST", { studentId, grade, date });
+const deleteGrade = id => apiRequest(`/teacher/grades/${encodeURIComponent(id)}`, "DELETE");
+const getClassAttendance = (classId, date) => apiRequest(apiQuery(`/teacher/classes/${encodeURIComponent(classId)}/attendance`, { date }));
+const setAttendance = (classId, studentId, date, status) => apiRequest(`/teacher/classes/${encodeURIComponent(classId)}/attendance`, "POST", { studentId, date, status });
+const getTeacherReport = values => apiRequest(apiQuery("/teacher/reports", values));
+const getTeacherTermReport = values => apiRequest(apiQuery("/teacher/term-report", values));
 
-// ===== معلم: نمرات =====
-async function getClassGrades(classId) {
-  return apiRequest(`/teacher/classes/${classId}/grades`);
-}
-async function addGrade(classId, studentId, grade, date) {
-  return apiRequest(`/teacher/classes/${classId}/grades`, "POST", { studentId, grade, date });
-}
-async function deleteGrade(id) {
-  return apiRequest(`/teacher/grades/${id}`, "DELETE");
-}
+// تکالیف و رویدادهای آموزشی موجود در سامانه
+const getAssignments = () => apiRequest("/teacher/assignments");
+const createAssignment = (title, className, dueDate, description) => apiRequest("/teacher/assignments", "POST", { title, className, dueDate, description });
+const deleteAssignment = id => apiRequest(`/teacher/assignments/${encodeURIComponent(id)}`, "DELETE");
+const getEvents = () => apiRequest("/teacher/events");
+const createEvent = (title, className, date, description) => apiRequest("/teacher/events", "POST", { title, className, date, description });
+const deleteEvent = id => apiRequest(`/teacher/events/${encodeURIComponent(id)}`, "DELETE");
 
-// ===== معلم: حضور =====
-async function getClassAttendance(classId, date) {
-  const query = date ? `?date=${date}` : "";
-  return apiRequest(`/teacher/classes/${classId}/attendance${query}`);
-}
-async function setAttendance(classId, studentId, date, status) {
-  return apiRequest(`/teacher/classes/${classId}/attendance`, "POST", { studentId, date, status });
-}
+// پنل دانش‌آموز
+const getStudentGrades = () => apiRequest("/student/grades");
+const getStudentAttendance = () => apiRequest("/student/attendance");
+const getStudentAssignments = () => apiRequest("/student/assignments");
+const getStudentEvents = () => apiRequest("/student/events");
+const changeStudentPassword = (oldPassword, newPassword) => apiRequest("/user/change-password", "POST", { oldPassword, newPassword });
 
-// ===== معلم: امتیازات =====
-async function getClassScores(classId) {
-  return apiRequest(`/teacher/classes/${classId}/scores`);
-}
-async function addScore(classId, studentId, date, change) {
-  return apiRequest(`/teacher/classes/${classId}/scores`, "POST", { studentId, date, change });
-}
-
-// ===== معلم: تکالیف و رویدادها =====
-async function getAssignments() {
-  return apiRequest("/teacher/assignments");
-}
-async function createAssignment(title, className, dueDate, description) {
-  return apiRequest("/teacher/assignments", "POST", { title, className, dueDate, description });
-}
-async function deleteAssignment(id) {
-  return apiRequest(`/teacher/assignments/${id}`, "DELETE");
-}
-
-async function getEvents() {
-  return apiRequest("/teacher/events");
-}
-async function createEvent(title, className, date, description) {
-  return apiRequest("/teacher/events", "POST", { title, className, date, description });
-}
-async function deleteEvent(id) {
-  return apiRequest(`/teacher/events/${id}`, "DELETE");
-}
-
-// ===== دانش‌آموز =====
-async function getStudentGrades() {
-  return apiRequest("/student/grades");
-}
-async function getStudentAttendance() {
-  return apiRequest("/student/attendance");
-}
-async function getStudentScores() {
-  return apiRequest("/student/scores");
-}
-async function getStudentAssignments() {
-  return apiRequest("/student/assignments");
-}
-async function getStudentEvents() {
-  return apiRequest("/student/events");
-}
+// دستیار روزانه مدرسه
+const dailyAssistant = {
+  dashboard: () => apiRequest("/daily-assistant/dashboard"),
+  workspace: values => apiRequest(apiQuery("/daily-assistant/workspace", values)),
+  classes: () => apiRequest("/daily-assistant/classes"),
+  tasks: values => apiRequest(apiQuery("/daily-assistant/tasks", values)),
+  createTask: body => apiRequest("/daily-assistant/tasks", "POST", body),
+  completeTask: id => apiRequest(`/daily-assistant/tasks/${encodeURIComponent(id)}/complete`, "POST", {}),
+  cancelTask: id => apiRequest(`/daily-assistant/tasks/${encodeURIComponent(id)}/cancel`, "POST", {}),
+  schedule: values => apiRequest(apiQuery("/daily-assistant/schedule", values)),
+  createSchedule: body => apiRequest("/daily-assistant/schedule", "POST", body),
+  updateSchedule: (id, body) => apiRequest(`/daily-assistant/schedule/${encodeURIComponent(id)}`, "PUT", body),
+  deleteSchedule: id => apiRequest(`/daily-assistant/schedule/${encodeURIComponent(id)}`, "DELETE"),
+  calendar: values => apiRequest(apiQuery("/daily-assistant/calendar", values)),
+  createCalendarEvent: body => apiRequest("/daily-assistant/calendar", "POST", body),
+  updateCalendarEvent: (id, body) => apiRequest(`/daily-assistant/calendar/${encodeURIComponent(id)}`, "PUT", body),
+  deleteCalendarEvent: id => apiRequest(`/daily-assistant/calendar/${encodeURIComponent(id)}`, "DELETE"),
+  attendanceReminders: () => apiRequest("/daily-assistant/attendance-reminders"),
+  saveAttendanceReminders: body => apiRequest("/daily-assistant/attendance-reminders", "PUT", body),
+  reports: values => apiRequest(apiQuery("/daily-assistant/reports", values)),
+  teacherPerformance: values => apiRequest(apiQuery("/daily-assistant/teacher-performance", values)),
+  smartSummary: values => apiRequest(apiQuery("/daily-assistant/smart-summary", values)),
+  teamTasks: values => apiRequest(apiQuery("/daily-assistant/team-tasks", values)),
+  notifications: values => apiRequest(apiQuery("/daily-assistant/notifications", values)),
+  markNotificationRead: id => apiRequest(`/daily-assistant/notifications/${encodeURIComponent(id)}/read`, "POST", {}),
+  createNotification: body => apiRequest("/daily-assistant/notifications", "POST", body),
+  broadcast: body => apiRequest("/daily-assistant/notifications/broadcast", "POST", body),
+  preferences: () => apiRequest("/daily-assistant/preferences"),
+  savePreferences: body => apiRequest("/daily-assistant/preferences", "PATCH", body),
+  schoolSummary: () => apiRequest("/daily-assistant/school-summary"),
+  baleLinkStatus: () => apiRequest("/daily-assistant/bale-link-status"),
+  createBaleLinkCode: () => apiRequest("/daily-assistant/bale-link-code", "POST", {})
+};

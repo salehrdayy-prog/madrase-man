@@ -34,7 +34,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const SUPABASE_DB_URL = process.env.SUPABASE_DB_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
-const OWNER_SECRET = process.env.OWNER_SECRET || "saleh1403";
+const OWNER_SECRET = process.env.OWNER_SECRET;
 
 // برای رمزهای قابل مشاهده، از کلید مستقل PASSWORD_ENCRYPTION_KEY استفاده کنید.
 // اگر تنظیم نشده باشد، کلید از JWT_SECRET مشتق می‌شود تا قابلیت‌ها از کار نیفتند.
@@ -303,6 +303,25 @@ function dailyAssistantAuth(req, res, next) {
     });
   });
 }
+
+// وضعیت اتصال حساب جاری به ربات بله
+app.get("/api/daily-assistant/bale-link-status", dailyAssistantAuth, async (req, res) => {
+  try {
+    const role = String(req.user.role);
+    const userId = String(req.user.id);
+    const schoolId = String(req.user.schoolId || (role === "admin" ? userId : ""));
+    const result = await pool.query(
+      `SELECT bale_user_id, linked_at, updated_at
+         FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3`,
+      [schoolId, userId, role]
+    );
+    res.json({ success: true, linked: result.rows.length > 0, data: result.rows[0] || null });
+  } catch (error) {
+    console.error("Bale link status error:", error);
+    res.status(500).json({ success: false, message: "دریافت وضعیت اتصال انجام نشد." });
+  }
+});
 
 // دریافت کد یک‌بارمصرف برای اتصال حساب به ربات بله
 app.post("/api/daily-assistant/bale-link-code", dailyAssistantAuth, async (req, res) => {
@@ -752,6 +771,29 @@ app.post("/api/teacher/classes", authMiddleware("teacher"), checkTeacherSubscrip
   res.json({ ok: true, class: result.rows[0] });
 });
 
+// دریافت و ویرایش اطلاعات یک کلاس؛ فقط مالک کلاس اجازه دسترسی دارد.
+app.get("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
+  const result = await pool.query(
+    `SELECT c.*, (SELECT COUNT(*) FROM students s WHERE s.class_id=c.id)::int AS student_count
+       FROM classes c WHERE c.id=$1 AND c.teacher_id=$2`,
+    [req.params.id, req.user.id]
+  );
+  if (!result.rows.length) return res.status(404).json({ ok: false, error: "کلاس پیدا نشد" });
+  res.json({ ok: true, class: result.rows[0] });
+});
+
+app.put("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
+  const name = escapeStr(req.body?.name);
+  if (!name) return res.status(400).json({ ok: false, error: "نام کلاس الزامی است" });
+  const result = await pool.query(
+    `UPDATE classes SET name=$1, subject=$2
+      WHERE id=$3 AND teacher_id=$4 RETURNING *`,
+    [name, escapeStr(req.body?.subject), req.params.id, req.user.id]
+  );
+  if (!result.rows.length) return res.status(404).json({ ok: false, error: "کلاس پیدا نشد" });
+  res.json({ ok: true, class: result.rows[0] });
+});
+
 app.delete("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   await pool.query("DELETE FROM classes WHERE id = $1 AND teacher_id = $2", [req.params.id, req.user.id]);
   res.json({ ok: true });
@@ -1085,6 +1127,69 @@ app.get("/api/teacher/reports", authMiddleware("teacher"), checkTeacherSubscript
   } catch (error) {
     console.error("Teacher report error:", error);
     res.status(500).json({ ok: false, error: "خطا در تهیه گزارش" });
+  }
+});
+
+// کارنامه ترمی؛ بازه دلخواه ماهانه را مستقیماً از دیتابیس می‌خواند.
+app.get("/api/teacher/term-report", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
+  try {
+    const startDate = String(req.query.startDate || "");
+    const endDate = String(req.query.endDate || "");
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    const isRealDate = value => {
+      if (!datePattern.test(value)) return false;
+      const parsed = new Date(`${value}T12:00:00.000Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    if (!isRealDate(startDate) || !isRealDate(endDate) || endDate < startDate) {
+      return res.status(400).json({ ok: false, error: "بازه تاریخ معتبر نیست" });
+    }
+    const params = [req.user.id, startDate, endDate];
+    let classFilter = "";
+    if (req.query.classId) {
+      const classId = Number(req.query.classId);
+      if (!Number.isSafeInteger(classId) || classId < 1) {
+        return res.status(400).json({ ok: false, error: "شناسه کلاس معتبر نیست" });
+      }
+      params.push(classId);
+      classFilter = ` AND c.id=$${params.length}`;
+    }
+    const result = await pool.query(
+      `SELECT c.id AS class_id,c.name AS class_name,c.subject,
+              s.id AS student_id,s.name AS student_name,
+              g.id AS grade_id,g.grade,g.date
+         FROM classes c
+         LEFT JOIN students s ON s.class_id=c.id
+         LEFT JOIN grades g ON g.class_id=c.id AND g.student_id=s.id
+              AND g.date >= $2 AND g.date <= $3
+        WHERE c.teacher_id=$1${classFilter}
+        ORDER BY c.name,s.name,g.date,g.id`, params
+    );
+    const classes = new Map();
+    for (const row of result.rows) {
+      if (!classes.has(row.class_id)) {
+        classes.set(row.class_id, { id: row.class_id, name: row.class_name, subject: row.subject, students: new Map() });
+      }
+      if (row.student_id !== null) {
+        const cls = classes.get(row.class_id);
+        if (!cls.students.has(row.student_id)) {
+          cls.students.set(row.student_id, { id: row.student_id, name: row.student_name, grades: [] });
+        }
+        if (row.grade_id !== null) cls.students.get(row.student_id).grades.push({ id: row.grade_id, grade: Number(row.grade), date: row.date });
+      }
+    }
+    const output = [...classes.values()].map(cls => {
+      const students = [...cls.students.values()].map(student => {
+        const values = student.grades.map(item => Number(item.grade)).filter(Number.isFinite);
+        const average = values.length ? Number((values.reduce((a,b)=>a+b,0)/values.length).toFixed(2)) : null;
+        return { ...student, average, gradeCount: values.length, result: average === null ? "بدون نمره" : average >= 10 ? "قبول" : "نیازمند تلاش بیشتر" };
+      });
+      return { ...cls, students, studentCount: students.length, gradeCount: students.reduce((sum, student)=>sum+student.gradeCount,0) };
+    });
+    res.json({ ok: true, startDate, endDate, classes: output });
+  } catch (error) {
+    console.error("Teacher term report error:", error);
+    res.status(500).json({ ok: false, error: "تهیه کارنامه ترمی با خطا روبه‌رو شد" });
   }
 });
 

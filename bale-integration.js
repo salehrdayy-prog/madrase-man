@@ -2731,15 +2731,17 @@ export function createBaleRouter({ ownerSecret, pool }) {
         });
       }
 
-      const me = await baleRequest(
-        config.token,
-        "getMe"
-      );
+      const [me, webhook] = await Promise.all([
+        baleRequest(config.token, "getMe"),
+        baleRequest(config.token, "getWebhookInfo")
+      ]);
 
       res.json({
         ok: true,
         connected: true,
-        bot: me
+        webhookActive: Boolean(webhook?.url),
+        bot: me,
+        webhook
       });
     } catch (error) {
       res.status(500).json({

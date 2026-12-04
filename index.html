@@ -342,7 +342,8 @@ async function baleOwnerRequest(action) {
         {
             method: "POST",
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "X-Owner-Secret": ownerSecretCache
             },
             body: JSON.stringify({
                 ownerSecret: ownerSecretCache
@@ -367,10 +368,11 @@ async function checkBaleStatus() {
         const data = await baleOwnerRequest("status");
 
         if (data.connected) {
+            const botName = data.bot?.username ? `@${data.bot.username}` : (data.bot?.first_name || "ربات بله");
             box.innerHTML =
-                `🟢 ربات متصل است<br>` +
-                `🤖 نام: ${data.bot.name}<br>` +
-                `📨 پیام‌های در انتظار: ${data.pendingUpdates}`;
+                `🟢 توکن ربات معتبر است<br>` +
+                `🤖 نام: ${botName}<br>` +
+                `🔗 وب‌هوک: ${data.webhookActive ? 'فعال' : 'غیرفعال'}`;
         } else {
             box.innerHTML =
                 `🔴 ربات متصل نیست<br>` +
@@ -397,11 +399,9 @@ async function connectBaleBot() {
     try {
         const data = await baleOwnerRequest("connect");
 
-        box.innerText =
-            "✅ " + data.message +
-            "\n🤖 نام ربات: " + data.bot.name;
-
-        alert("✅ ربات با موفقیت متصل شد");
+        box.innerText = "✅ درخواست اتصال وب‌هوک با موفقیت ثبت شد. برای بررسی نهایی، وضعیت اتصال را دوباره بررسی کنید.";
+        await checkBaleStatus();
+        alert("✅ درخواست اتصال ربات با موفقیت انجام شد");
     } catch (error) {
         box.innerText = "❌ " + error.message;
     }
@@ -417,7 +417,7 @@ async function disconnectBaleBot() {
 
     try {
         const data = await baleOwnerRequest("disconnect");
-        box.innerText = "🔴 " + data.message;
+        box.innerText = "🔴 درخواست قطع اتصال وب‌هوک انجام شد.";
         alert("اتصال ربات قطع شد");
     } catch (error) {
         box.innerText = "❌ " + error.message;

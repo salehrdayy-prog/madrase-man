@@ -1,157 +1,109 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>کارنامه ترمی</title>
-    <link rel="stylesheet" href="style.css">
-    <style>
-        .box {
-            background: #0d1117;
-            padding: 20px;
-            border-radius: 12px;
-            margin-bottom: 20px;
-            border: 1px solid #30363d;
-        }
-        .term-selector {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            margin-bottom: 15px;
-            flex-wrap: wrap;
-        }
-        .term-selector input {
-            flex: 1;
-            min-width: 120px;
-        }
-        .report-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 10px;
-        }
-        .report-table th, .report-table td {
-            padding: 8px;
-            text-align: center;
-            border-bottom: 1px solid #30363d;
-        }
-        .report-table th {
-            background: #0d1117;
-            color: #58a6ff;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>کارنامه ترمی | سامانه مدیریت مدرسه</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body{background:#0d1117;color:#e6edf3;font-family:Tahoma,Arial,sans-serif}
+    .container{max-width:1100px;margin:24px auto;padding:16px}
+    .box{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px;margin-bottom:16px}
+    .toolbar,.filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .filters>*{flex:1;min-width:150px}
+    label{display:block;color:#8b949e;font-size:12px;margin-bottom:6px}
+    input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#e6edf3}
+    button{border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:#fff;background:#1f6feb;font-family:inherit}
+    .muted{color:#8b949e;font-size:13px}
+    .table-wrap{overflow-x:auto;margin-top:12px}
+    table{width:100%;border-collapse:collapse;min-width:600px}
+    th,td{padding:10px;text-align:center;border-bottom:1px solid #30363d}
+    th{color:#58a6ff;background:#0d1117}
+    .class-block{margin-top:18px;padding-top:12px;border-top:1px solid #30363d}
+    .good{color:#3fb950}.warn{color:#d29922}.bad{color:#f85149}
+    @media print{body{background:#fff;color:#111}.box{background:#fff;border:1px solid #bbb}.toolbar,.filters button{display:none}th{background:#eee;color:#111}td,th{border-color:#ccc}}
+  </style>
 </head>
 <body>
-    <div class="container">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-            <h2 style="margin:0; color:#58a6ff;">🎓 کارنامه ترمی</h2>
-            <div style="display:flex; gap:10px;">
-                <button onclick="window.location.href='teacher_home.html'" style="width:auto; padding:8px 15px; background:#21262d;">🔙 بازگشت</button>
-                <button onclick="logout()" style="width:auto; padding:8px 15px; background:#da3633;">خروج</button>
-            </div>
-        </div>
-
-        <div class="box">
-            <h3 style="color:#238636;">📊 مشاهده کارنامه ترمی</h3>
-            <div class="term-selector">
-                <input type="month" id="termStart" placeholder="شروع ترم">
-                <input type="month" id="termEnd" placeholder="پایان ترم">
-                <button onclick="generateTermReport()" style="width:auto; padding:8px 20px; background:#238636;">مشاهده کارنامه</button>
-            </div>
-            <div id="termReportDisplay"></div>
-        </div>
+  <main class="container">
+    <div class="toolbar" style="justify-content:space-between;margin-bottom:16px">
+      <h2 style="color:#58a6ff;margin:0">🎓 کارنامه ترمی</h2>
+      <div class="toolbar">
+        <button onclick="location.href='teacher_home.html'">🔙 بازگشت به پنل</button>
+        <button onclick="window.print()">🖨️ چاپ کارنامه</button>
+        <button style="background:#da3633" onclick="logout()">🚪 خروج</button>
+      </div>
     </div>
-
-    <script src="script.js"></script>
-    <script>
-        function escapeHtml(text) {
-            if (text === null || text === undefined) return '';
-            return String(text)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#039;');
-        }
-
-        window.onload = function() {
-            if (localStorage.getItem('userRole') !== 'teacher') {
-                window.location.href = 'index.html';
-                return;
-            }
-        };
-
-        function generateTermReport() {
-            const startMonth = document.getElementById('termStart').value;
-            const endMonth = document.getElementById('termEnd').value;
-            const activeClassId = localStorage.getItem('activeClassId');
-            const teacherId = localStorage.getItem('teacherId');
-
-            if (!startMonth || !endMonth) {
-                alert("لطفاً بازه ترم را انتخاب کنید!");
-                return;
-            }
-            
-            if (startMonth > endMonth) {
-                alert("ماه شروع باید قبل از ماه پایان باشد!");
-                return;
-            }
-
-            if (!activeClassId || !teacherId) {
-                alert("کلاس انتخاب نشده! لطفاً از پنل معلم یک کلاس انتخاب کنید.");
-                return;
-            }
-
-            const grades = getGradesByClass(activeClassId);
-            const students = getStudentsList(teacherId, activeClassId);
-
-            if (!Array.isArray(grades) || grades.length === 0) {
-                document.getElementById('termReportDisplay').innerHTML = 
-                    `<p style="color:#8b949e;">هیچ نمره‌ای برای این کلاس ثبت نشده است.</p>`;
-                return;
-            }
-
-            const filteredGrades = grades.filter(g => {
-                if (!g.date) return false;
-                const parts = g.date.split('/');
-                if (parts.length < 2) return false;
-                const gradeDate = `${parts[0]}-${String(parts[1]).padStart(2, '0')}`;
-                return gradeDate >= startMonth && gradeDate <= endMonth;
-            });
-
-            let html = `<div style="margin-top:15px;">`;
-            
-            if (filteredGrades.length === 0) {
-                html += `<p style="color:#8b949e;">هیچ نمره‌ای برای این بازه ثبت نشده است.</p>`;
-            } else {
-                html += `<table class="report-table">`;
-                html += `<thead><tr><th>نام دانش‌آموز</th><th>تعداد نمره</th><th>میانگین</th><th>وضعیت</th></tr></thead><tbody>`;
-                
-                let hasAnyRow = false;
-                students.forEach(s => {
-                    const studentGrades = filteredGrades.filter(g => g.name === s.name);
-                    if (studentGrades.length > 0) {
-                        hasAnyRow = true;
-                        let total = 0;
-                        studentGrades.forEach(g => { total += g.grade; });
-                        const avg = total / studentGrades.length;
-                        html += `<tr>
-                            <td style="font-weight:bold;">${escapeHtml(s.name)}</td>
-                            <td>${studentGrades.length}</td>
-                            <td style="font-weight:bold; color:${avg >= 10 ? '#3fb950' : '#f85149'};">${avg.toFixed(2)}</td>
-                            <td>${avg >= 10 ? '✅ قبول' : '❌ مردود'}</td>
-                        </tr>`;
-                    }
-                });
-                
-                if (!hasAnyRow) {
-                    html += `<tr><td colspan="4" style="color:#8b949e;">هیچ دانش‌آموزی در این بازه نمره ندارد.</td></tr>`;
-                }
-                
-                html += `</tbody></table>`;
-            }
-            html += `</div>`;
-            document.getElementById('termReportDisplay').innerHTML = html;
-        }
-    </script>
+    <section class="box">
+      <h3 style="color:#3fb950;margin-top:0">انتخاب بازه و کلاس</h3>
+      <p class="muted">اطلاعات این کارنامه مستقیماً از نمرات ثبت‌شده در سرور دریافت می‌شود.</p>
+      <div class="filters">
+        <div><label for="termStart">ماه شروع</label><input type="month" id="termStart"></div>
+        <div><label for="termEnd">ماه پایان</label><input type="month" id="termEnd"></div>
+        <div><label for="classSelect">کلاس</label><select id="classSelect"><option value="">همه کلاس‌ها</option></select></div>
+        <div style="align-self:end"><button style="width:100%" onclick="generateTermReport()">🔎 دریافت کارنامه</button></div>
+      </div>
+      <div id="reportStatus" class="muted" style="margin-top:12px">در حال دریافت فهرست کلاس‌ها...</div>
+    </section>
+    <section class="box">
+      <div id="termReportDisplay"><p class="muted">برای مشاهده کارنامه، بازه زمانی را انتخاب کنید.</p></div>
+    </section>
+  </main>
+<script>
+const API_BASE='https://madrase-man.onrender.com/api';
+const token=localStorage.getItem('authToken');
+let currentUser=null;
+try{currentUser=JSON.parse(localStorage.getItem('currentUser')||'null')}catch{}
+function authHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+token}}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function logout(){localStorage.removeItem('authToken');localStorage.removeItem('currentUser');location.href='index.html'}
+function monthStart(value){return value+'-01'}
+function monthEnd(value){const [y,m]=value.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)}
+async function loadClasses(){
+ if(!token||currentUser?.role!=='teacher'){location.href='index.html';return}
+ const response=await fetch(API_BASE+'/teacher/classes',{headers:authHeaders()});
+ const data=await response.json();
+ if(!response.ok||!data.ok)throw new Error(data.error||'دریافت کلاس‌ها ناموفق بود');
+ const select=document.getElementById('classSelect');
+ select.innerHTML='<option value="">همه کلاس‌ها</option>'+(data.classes||[]).map(c=>`<option value="${Number(c.id)}">${esc(c.name)}</option>`).join('');
+ const now=new Date();const current=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+ document.getElementById('termStart').value=current;
+ document.getElementById('termEnd').value=current;
+ document.getElementById('reportStatus').textContent=`${data.classes.length} کلاس برای این حساب پیدا شد.`;
+}
+async function generateTermReport(){
+ const start=document.getElementById('termStart').value,end=document.getElementById('termEnd').value,classId=document.getElementById('classSelect').value;
+ if(!start||!end||start>end){alert('ماه شروع و پایان را درست انتخاب کنید.');return}
+ const from=monthStart(start),to=monthEnd(end);
+ const params=new URLSearchParams({startDate:from,endDate:to});if(classId)params.set('classId',classId);
+ const target=document.getElementById('termReportDisplay');target.innerHTML='<p class="muted">⏳ در حال دریافت کارنامه از سرور...</p>';
+ try{
+  const response=await fetch(`${API_BASE}/teacher/term-report?${params}`,{headers:authHeaders()});
+  const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'خطا در تهیه کارنامه');
+  renderReport(data);
+ }catch(error){target.innerHTML=`<p class="bad">${esc(error.message)}</p>`}
+}
+function renderReport(data){
+ const target=document.getElementById('termReportDisplay');let html=`<h3 style="color:#58a6ff">کارنامه از ${esc(data.startDate)} تا ${esc(data.endDate)}</h3>`;
+ if(!data.classes?.length){target.innerHTML=html+'<p class="muted">کلاسی در این بازه پیدا نشد.</p>';return}
+ for(const cls of data.classes){
+  html+=`<div class="class-block"><h3>📚 ${esc(cls.name)} ${cls.subject?'— '+esc(cls.subject):''}</h3><p class="muted">${cls.studentCount} دانش‌آموز | ${cls.gradeCount} نمره ثبت‌شده</p>`;
+  if(!cls.students.length){html+='<p class="muted">دانش‌آموزی در این کلاس ثبت نشده است.</p>'}
+  else{
+   html+='<div class="table-wrap"><table><thead><tr><th>نام دانش‌آموز</th><th>تعداد نمره</th><th>میانگین</th><th>وضعیت</th><th>جزئیات نمرات</th></tr></thead><tbody>';
+   for(const student of cls.students){
+    const average=student.average===null?'—':Number(student.average).toFixed(2);
+    const clsName=student.average===null?'muted':student.average>=10?'good':'warn';
+    const grades=student.grades.map(g=>`${Number(g.grade).toFixed(2)} (${esc(g.date||'بدون تاریخ')})`).join('، ')||'—';
+    html+=`<tr><td>${esc(student.name)}</td><td>${student.gradeCount}</td><td class="${clsName}">${average}</td><td>${esc(student.result)}</td><td>${grades}</td></tr>`;
+   }
+   html+='</tbody></table></div>';
+  }
+  html+='</div>';
+ }
+ target.innerHTML=html;
+}
+window.addEventListener('DOMContentLoaded',()=>loadClasses().catch(e=>{document.getElementById('reportStatus').textContent=e.message}))
+</script>
 </body>
 </html>

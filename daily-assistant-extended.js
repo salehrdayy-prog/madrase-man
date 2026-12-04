@@ -701,6 +701,18 @@ export function createDailyAssistantExtendedRouter({ pool, authMiddleware, resol
   });
 
   router.get("/workspace", asyncHandler(async (req, res) => res.json({ success: true, data: await getDailyWorkspace(pool, req.dailyActor, req.query) })));
+  router.get("/classes", asyncHandler(async (req, res) => {
+    const actor = req.dailyActor;
+    const result = actor.role === "admin"
+      ? await pool.query(`SELECT c.id,c.name,c.subject,c.teacher_id,t.username AS teacher_name,
+          (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count
+         FROM classes c JOIN teachers t ON t.id=c.teacher_id
+         WHERE t.admin_id=$1 ORDER BY t.username,c.name`, [actor.schoolId])
+      : await pool.query(`SELECT c.id,c.name,c.subject,c.teacher_id,
+          (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count
+         FROM classes c WHERE c.teacher_id=$1 ORDER BY c.name`, [actor.userId]);
+    res.json({ success: true, data: result.rows });
+  }));
   router.get("/schedule", asyncHandler(async (req, res) => res.json({ success: true, data: await getClassSchedule(pool, req.dailyActor, req.query) })));
   router.post("/schedule", asyncHandler(async (req, res) => res.status(201).json({ success: true, data: await saveClassSchedule(pool, req.dailyActor, req.body) })));
   router.put("/schedule/:id", asyncHandler(async (req, res) => res.json({ success: true, data: await saveClassSchedule(pool, req.dailyActor, req.body, req.params.id) })));
