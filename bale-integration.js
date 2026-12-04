@@ -397,10 +397,16 @@ function dailyAssistantMenu(role = "admin") {
     [{ text: BUTTONS.DAILY_REPORTS }, { text: BUTTONS.DAILY_SETTINGS }],
     [{ text: BUTTONS.DAILY_ANNOUNCEMENTS }, { text: BUTTONS.DAILY_LINK }],
     [{ text: BUTTONS.DAILY_HELP }],
+    // دکمه‌های اتصال همیشه در کیبورد اصلی باقی می‌مانند تا کاربر بتواند
+    // نقش دوم را هم وصل کند؛ اتصال نقش موجود قطع نخواهد شد.
+    [{ text: BUTTONS.CONNECT_ADMIN }],
+    [{ text: BUTTONS.CONNECT_TEACHER }],
+    // انتخاب نقش فعال برای حساب‌هایی که هر دو نقش را متصل کرده‌اند.
+    [{ text: BUTTONS.SELECT_ADMIN_ROLE }, { text: BUTTONS.SELECT_TEACHER_ROLE }],
     [{ text: BUTTONS.BUY }, { text: BUTTONS.RENEW }]
   ];
   if (role === "teacher") {
-    // معلم همان منو را دارد؛ سطح دسترسی هر عملیات در سرویس‌های اصلی کنترل می‌شود.
+    // سطح دسترسی هر عملیات در سرویس‌های اصلی کنترل می‌شود.
   }
   return { keyboard, resize_keyboard: true, is_persistent: true };
 }
