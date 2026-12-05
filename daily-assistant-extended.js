@@ -411,9 +411,12 @@ export async function getAttendanceReminderSettings(pool, actorInput) {
 
 // توسط زمان‌بند اجرا می‌شود؛ برای هر کلاس دارای برنامه امروز که حضور و غیابش ثبت نشده، یک یادآور یکتا می‌سازد.
 export async function queueMissingAttendanceReminders(pool) {
+  // تنظیمات یادآوری در این نسخه به‌ازای هر معلم ذخیره می‌شود، نه هر کلاس.
+  // بنابراین کلاس‌ها باید از جدول classes بر اساس teacher_id استخراج شوند؛
+  // خواندن s.class_id باعث خطای 42703 در دیتابیس‌های فعلی می‌شد.
   const result = await pool.query(`
     WITH local_day AS (
-      SELECT s.school_id,s.teacher_id,s.class_id,s.reminder_time,s.weekdays,
+      SELECT s.school_id,s.teacher_id,s.reminder_time,s.weekdays,
              (NOW() AT TIME ZONE COALESCE(p.timezone,'Asia/Tehran'))::date AS today,
              EXTRACT(DOW FROM NOW() AT TIME ZONE COALESCE(p.timezone,'Asia/Tehran'))::int AS dow,
              (NOW() AT TIME ZONE COALESCE(p.timezone,'Asia/Tehran'))::time AS local_time
@@ -421,11 +424,19 @@ export async function queueMissingAttendanceReminders(pool) {
         LEFT JOIN bale_user_preferences p ON p.school_id=s.school_id AND p.user_id=s.teacher_id::text AND p.role='teacher'
        WHERE s.enabled=TRUE
     ), eligible AS (
-      SELECT d.school_id,d.teacher_id,d.class_id,d.today,c.name AS class_name
-        FROM local_day d JOIN classes c ON c.id=d.class_id
-       WHERE d.dow::smallint=ANY(d.weekdays) AND d.local_time >= d.reminder_time
-         AND (SELECT COUNT(*) FROM attendance a WHERE a.class_id=d.class_id AND a.date=d.today::text) < (SELECT COUNT(*) FROM students st WHERE st.class_id=d.class_id)
-         AND EXISTS (SELECT 1 FROM bale_account_links l WHERE l.school_id=d.school_id AND l.user_id=d.teacher_id::text AND l.role='teacher')
+      SELECT d.school_id,d.teacher_id,c.id AS class_id,d.today,c.name AS class_name
+        FROM local_day d
+        JOIN teachers t ON t.id=d.teacher_id AND t.admin_id=d.school_id
+        JOIN classes c ON c.teacher_id=d.teacher_id
+       WHERE d.dow::smallint=ANY(d.weekdays)
+         AND d.local_time >= d.reminder_time
+         AND COALESCE(t.is_active, TRUE)=TRUE
+         AND (SELECT COUNT(*) FROM attendance a WHERE a.class_id=c.id AND a.date=d.today::text)
+             < (SELECT COUNT(*) FROM students st WHERE st.class_id=c.id)
+         AND EXISTS (
+           SELECT 1 FROM bale_account_links l
+            WHERE l.school_id=d.school_id AND l.user_id=d.teacher_id::text AND l.role='teacher'
+         )
     ), inserted AS (
       INSERT INTO bale_attendance_reminder_log(school_id,teacher_id,class_id,reminder_date)
       SELECT school_id,teacher_id,class_id,today FROM eligible

@@ -123,6 +123,11 @@ const initDB = async () => {
     )`);
 
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS admin_id INT REFERENCES admins(id) ON DELETE CASCADE`);
+    // Migration سازگاری: ماژول بله وضعیت فعال‌بودن معلم را بررسی می‌کند.
+    // DEFAULT TRUE باعث می‌شود حساب‌های قبلی بدون تغییر وضعیت، فعال باقی بمانند.
+    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`);
+    await pool.query(`UPDATE teachers SET is_active = TRUE WHERE is_active IS NULL`);
+    await pool.query(`ALTER TABLE teachers ALTER COLUMN is_active SET DEFAULT TRUE`);
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
     // ستون‌های لازم برای بازیابی امن رمز مدیر از ربات بله
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
