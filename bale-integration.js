@@ -3505,7 +3505,7 @@ async function handleMessage(pool, config, update, message) {
     } catch (error) {
       console.error("Bale credential re-delivery error:", error);
       await sendMessage(config.token, userId,
-        "⚠️ بازیابی خودکار مشخصات ورود انجام نشد. لطفاً چند لحظه بعد دوباره /start را ارسال کنید یا با پشتیبانی تماس بگیرید.");
+        "⚠️ بازیابی مشخصات ورود در حال حاضر انجام نشد؛ اما منوی ربات در دسترس است. از گزینه اتصال حساب استفاده کنید یا برای بررسی خطا، زمان ارسال این پیام را به پشتیبانی بدهید.");
     }
   }
 

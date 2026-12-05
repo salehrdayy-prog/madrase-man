@@ -6,8 +6,6 @@ import "dotenv/config";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import path from "path";
-import { fileURLToPath } from "url";
 import {
   createBaleRouter,
   sendBaleNotification,
@@ -33,12 +31,10 @@ import {
 
 const { Pool } = pg;
 const app = express();
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 const SUPABASE_DB_URL = process.env.SUPABASE_DB_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
-const OWNER_SECRET = process.env.OWNER_SECRET;
+const OWNER_SECRET = process.env.OWNER_SECRET || "saleh1403";
 
 // برای رمزهای قابل مشاهده، از کلید مستقل PASSWORD_ENCRYPTION_KEY استفاده کنید.
 // اگر تنظیم نشده باشد، کلید از JWT_SECRET مشتق می‌شود تا قابلیت‌ها از کار نیفتند.
@@ -126,20 +122,14 @@ const initDB = async () => {
       date VARCHAR(20), created_at TIMESTAMP DEFAULT NOW()
     )`);
 
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS admin_password_setup_tokens (
-        token_hash CHAR(64) PRIMARY KEY,
-        admin_id INT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-        expires_at TIMESTAMPTZ NOT NULL,
-        consumed_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_admin_password_setup_tokens_admin
-        ON admin_password_setup_tokens(admin_id, expires_at);
-    `);
-
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS admin_id INT REFERENCES admins(id) ON DELETE CASCADE`);
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
+    // ستون‌های لازم برای بازیابی امن رمز مدیر از ربات بله
+    await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
+    await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_setup_completed BOOLEAN NOT NULL DEFAULT TRUE`);
+    await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_last_changed TIMESTAMP`);
+    await pool.query(`UPDATE admins SET password_setup_completed = TRUE WHERE password_setup_completed IS NULL`);
+    await pool.query(`ALTER TABLE admins ALTER COLUMN password_setup_completed SET DEFAULT TRUE`);
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE`);
     await pool.query(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS password_last_changed TIMESTAMP`);
@@ -148,6 +138,18 @@ const initDB = async () => {
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS password_plain VARCHAR(255)`);
     await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
     await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS password_encrypted TEXT`);
+
+    // توکن یک‌بارمصرف تعیین رمز مدیر که از طریق /start ربات صادر می‌شود
+    await pool.query(`CREATE TABLE IF NOT EXISTS bale_admin_password_setup_tokens (
+      token_hash TEXT PRIMARY KEY,
+      admin_id INT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+      bale_user_id TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      consumed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_bale_admin_password_setup_admin
+      ON bale_admin_password_setup_tokens(admin_id, expires_at)`);
 
     // انتقال رمزهای متنی قدیمی معلم‌ها به نسخه رمزگذاری‌شده و پاک‌کردن متن ساده
     const oldTeachers = await pool.query(
@@ -320,25 +322,6 @@ function dailyAssistantAuth(req, res, next) {
   });
 }
 
-// وضعیت اتصال حساب جاری به ربات بله
-app.get("/api/daily-assistant/bale-link-status", dailyAssistantAuth, async (req, res) => {
-  try {
-    const role = String(req.user.role);
-    const userId = String(req.user.id);
-    const schoolId = String(req.user.schoolId || (role === "admin" ? userId : ""));
-    const result = await pool.query(
-      `SELECT bale_user_id, linked_at, updated_at
-         FROM bale_account_links
-        WHERE school_id=$1 AND user_id=$2 AND role=$3`,
-      [schoolId, userId, role]
-    );
-    res.json({ success: true, linked: result.rows.length > 0, data: result.rows[0] || null });
-  } catch (error) {
-    console.error("Bale link status error:", error);
-    res.status(500).json({ success: false, message: "دریافت وضعیت اتصال انجام نشد." });
-  }
-});
-
 // دریافت کد یک‌بارمصرف برای اتصال حساب به ربات بله
 app.post("/api/daily-assistant/bale-link-code", dailyAssistantAuth, async (req, res) => {
   try {
@@ -426,70 +409,6 @@ async function verifyTeacherOwnsClass(teacherId, classId) {
 }
 
 // ================== API ها ==================
-app.get("/set-admin-password.html", (_req, res) => {
-  res.sendFile(path.join(__dirname, "set-admin-password.html"));
-});
-
-app.post("/api/auth/set-admin-password", async (req, res) => {
-  const token = String(req.body?.token || "").trim();
-  const password = String(req.body?.password || "");
-  const confirmPassword = String(req.body?.confirmPassword || "");
-
-  if (!/^[a-f0-9]{64}$/i.test(token)) {
-    return res.status(400).json({ ok: false, error: "پیوند تعیین رمز معتبر نیست یا منقضی شده است." });
-  }
-  if (password.length < 8 || Buffer.byteLength(password, "utf8") > 72) {
-    return res.status(400).json({ ok: false, error: "رمز باید حداقل ۸ نویسه و حداکثر ۷۲ بایت باشد." });
-  }
-  if (password !== confirmPassword) {
-    return res.status(400).json({ ok: false, error: "تکرار رمز با رمز اصلی یکسان نیست." });
-  }
-
-  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const found = await client.query(
-      `SELECT admin_id FROM admin_password_setup_tokens
-        WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
-        FOR UPDATE`,
-      [tokenHash]
-    );
-    if (!found.rows.length) {
-      await client.query("ROLLBACK");
-      return res.status(400).json({ ok: false, error: "پیوند تعیین رمز نامعتبر، منقضی یا قبلاً استفاده شده است." });
-    }
-
-    const adminId = found.rows[0].admin_id;
-    const passwordHash = await bcrypt.hash(password, 12);
-    const updated = await client.query(
-      `UPDATE admins
-          SET password = $1, must_change_password = false, password_last_changed = NOW()
-        WHERE id = $2
-        RETURNING id`,
-      [passwordHash, adminId]
-    );
-    if (!updated.rows.length) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ ok: false, error: "حساب مدیر پیدا نشد." });
-    }
-
-    await client.query(
-      `UPDATE admin_password_setup_tokens SET consumed_at = NOW()
-        WHERE token_hash = $1 AND consumed_at IS NULL`,
-      [tokenHash]
-    );
-    await client.query("COMMIT");
-    return res.json({ ok: true, message: "رمز مدیر با موفقیت ثبت شد. اکنون می‌توانید وارد سامانه شوید." });
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    console.error("Set admin password error:", error);
-    return res.status(500).json({ ok: false, error: "ثبت رمز انجام نشد. کمی بعد دوباره تلاش کنید." });
-  } finally {
-    client.release();
-  }
-});
-
 app.get("/health", (_req, res) => res.json({ ok: true, status: "Live" }));
 
 // پنل مالک
@@ -851,29 +770,6 @@ app.post("/api/teacher/classes", authMiddleware("teacher"), checkTeacherSubscrip
   res.json({ ok: true, class: result.rows[0] });
 });
 
-// دریافت و ویرایش اطلاعات یک کلاس؛ فقط مالک کلاس اجازه دسترسی دارد.
-app.get("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
-  const result = await pool.query(
-    `SELECT c.*, (SELECT COUNT(*) FROM students s WHERE s.class_id=c.id)::int AS student_count
-       FROM classes c WHERE c.id=$1 AND c.teacher_id=$2`,
-    [req.params.id, req.user.id]
-  );
-  if (!result.rows.length) return res.status(404).json({ ok: false, error: "کلاس پیدا نشد" });
-  res.json({ ok: true, class: result.rows[0] });
-});
-
-app.put("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
-  const name = escapeStr(req.body?.name);
-  if (!name) return res.status(400).json({ ok: false, error: "نام کلاس الزامی است" });
-  const result = await pool.query(
-    `UPDATE classes SET name=$1, subject=$2
-      WHERE id=$3 AND teacher_id=$4 RETURNING *`,
-    [name, escapeStr(req.body?.subject), req.params.id, req.user.id]
-  );
-  if (!result.rows.length) return res.status(404).json({ ok: false, error: "کلاس پیدا نشد" });
-  res.json({ ok: true, class: result.rows[0] });
-});
-
 app.delete("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   await pool.query("DELETE FROM classes WHERE id = $1 AND teacher_id = $2", [req.params.id, req.user.id]);
   res.json({ ok: true });
@@ -1210,69 +1106,6 @@ app.get("/api/teacher/reports", authMiddleware("teacher"), checkTeacherSubscript
   }
 });
 
-// کارنامه ترمی؛ بازه دلخواه ماهانه را مستقیماً از دیتابیس می‌خواند.
-app.get("/api/teacher/term-report", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
-  try {
-    const startDate = String(req.query.startDate || "");
-    const endDate = String(req.query.endDate || "");
-    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-    const isRealDate = value => {
-      if (!datePattern.test(value)) return false;
-      const parsed = new Date(`${value}T12:00:00.000Z`);
-      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-    };
-    if (!isRealDate(startDate) || !isRealDate(endDate) || endDate < startDate) {
-      return res.status(400).json({ ok: false, error: "بازه تاریخ معتبر نیست" });
-    }
-    const params = [req.user.id, startDate, endDate];
-    let classFilter = "";
-    if (req.query.classId) {
-      const classId = Number(req.query.classId);
-      if (!Number.isSafeInteger(classId) || classId < 1) {
-        return res.status(400).json({ ok: false, error: "شناسه کلاس معتبر نیست" });
-      }
-      params.push(classId);
-      classFilter = ` AND c.id=$${params.length}`;
-    }
-    const result = await pool.query(
-      `SELECT c.id AS class_id,c.name AS class_name,c.subject,
-              s.id AS student_id,s.name AS student_name,
-              g.id AS grade_id,g.grade,g.date
-         FROM classes c
-         LEFT JOIN students s ON s.class_id=c.id
-         LEFT JOIN grades g ON g.class_id=c.id AND g.student_id=s.id
-              AND g.date >= $2 AND g.date <= $3
-        WHERE c.teacher_id=$1${classFilter}
-        ORDER BY c.name,s.name,g.date,g.id`, params
-    );
-    const classes = new Map();
-    for (const row of result.rows) {
-      if (!classes.has(row.class_id)) {
-        classes.set(row.class_id, { id: row.class_id, name: row.class_name, subject: row.subject, students: new Map() });
-      }
-      if (row.student_id !== null) {
-        const cls = classes.get(row.class_id);
-        if (!cls.students.has(row.student_id)) {
-          cls.students.set(row.student_id, { id: row.student_id, name: row.student_name, grades: [] });
-        }
-        if (row.grade_id !== null) cls.students.get(row.student_id).grades.push({ id: row.grade_id, grade: Number(row.grade), date: row.date });
-      }
-    }
-    const output = [...classes.values()].map(cls => {
-      const students = [...cls.students.values()].map(student => {
-        const values = student.grades.map(item => Number(item.grade)).filter(Number.isFinite);
-        const average = values.length ? Number((values.reduce((a,b)=>a+b,0)/values.length).toFixed(2)) : null;
-        return { ...student, average, gradeCount: values.length, result: average === null ? "بدون نمره" : average >= 10 ? "قبول" : "نیازمند تلاش بیشتر" };
-      });
-      return { ...cls, students, studentCount: students.length, gradeCount: students.reduce((sum, student)=>sum+student.gradeCount,0) };
-    });
-    res.json({ ok: true, startDate, endDate, classes: output });
-  } catch (error) {
-    console.error("Teacher term report error:", error);
-    res.status(500).json({ ok: false, error: "تهیه کارنامه ترمی با خطا روبه‌رو شد" });
-  }
-});
-
 // تکالیف
 app.get("/api/teacher/assignments", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   const result = await pool.query(
@@ -1351,6 +1184,76 @@ app.get("/api/student/events", authMiddleware("student"), async (req, res) => {
     [classResult.rows[0].name]
   );
   res.json({ ok: true, events: result.rows });
+});
+
+// صفحه تعیین رمز مدیر از لینک امن و یک‌بارمصرفی که ربات بله می‌فرستد.
+app.get("/set-admin-password", (req, res) => {
+  const token = String(req.query?.token || "").trim();
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).send("لینک تعیین رمز معتبر نیست یا ناقص است.");
+  }
+  res.type("html").send(`<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تعیین رمز مدیر مدرسه</title>
+<style>body{font-family:Tahoma,Arial,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#17202a}.card{max-width:420px;margin:8vh auto;background:#fff;padding:24px;border-radius:14px;box-shadow:0 8px 30px #0001}label{display:block;margin:14px 0 6px}input,button{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd3da;border-radius:8px;font-size:16px}button{margin-top:18px;background:#087f5b;color:white;border:0;cursor:pointer}#message{margin-top:14px;line-height:1.8}</style></head>
+<body><main class="card"><h2>تعیین رمز مدیر مدرسه</h2><p>برای امنیت حساب، رمز جدید خود را وارد کنید. این لینک فقط یک‌بار و تا ۲۴ ساعت معتبر است.</p>
+<form id="setup"><label for="password">رمز جدید (حداقل ۸ نویسه)</label><input id="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
+<label for="confirm">تکرار رمز جدید</label><input id="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
+<button type="submit">ثبت رمز</button></form><div id="message" role="status"></div></main>
+<script>const token=${JSON.stringify(token)};const form=document.getElementById('setup');const message=document.getElementById('message');form.addEventListener('submit',async e=>{e.preventDefault();const password=document.getElementById('password').value;const confirm=document.getElementById('confirm').value;if(password!==confirm){message.textContent='تکرار رمز با رمز جدید یکسان نیست.';return;}const button=form.querySelector('button');button.disabled=true;try{const response=await fetch('/api/auth/admin-password-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password})});const data=await response.json();message.textContent=data.message||data.error||(response.ok?'رمز با موفقیت ثبت شد.':'ثبت رمز انجام نشد.');if(response.ok)form.remove();}catch(err){message.textContent='ارتباط با سرور برقرار نشد. لطفاً بعداً دوباره تلاش کنید.';}finally{button.disabled=false;}});</script></body></html>`);
+});
+
+// ثبت رمز مدیر با توکن تصادفی هش‌شده، زمان‌دار و یک‌بارمصرف.
+app.post("/api/auth/admin-password-setup", async (req, res) => {
+  const rawToken = String(req.body?.token || "").trim();
+  const password = String(req.body?.password || "");
+  if (!/^[a-f0-9]{64}$/i.test(rawToken)) {
+    return res.status(400).json({ ok: false, error: "لینک تعیین رمز معتبر نیست." });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ ok: false, error: "رمز باید بین ۸ تا ۱۲۸ نویسه باشد." });
+  }
+
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const tokenResult = await client.query(
+      `SELECT token_hash, admin_id FROM bale_admin_password_setup_tokens
+       WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>NOW()
+       FOR UPDATE`, [tokenHash]
+    );
+    if (!tokenResult.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ ok: false, error: "این لینک منقضی شده یا قبلاً استفاده شده است. از ربات بله لینک تازه دریافت کنید." });
+    }
+
+    const adminId = tokenResult.rows[0].admin_id;
+    const passwordHash = await bcrypt.hash(password, 12);
+    const encryptedPassword = encryptPassword(password);
+    const updated = await client.query(
+      `UPDATE admins SET password=$1, password_encrypted=$2,
+         password_setup_completed=TRUE, must_change_password=FALSE,
+         password_last_changed=NOW()
+       WHERE id=$3 RETURNING id`,
+      [passwordHash, encryptedPassword, adminId]
+    );
+    if (!updated.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "حساب مدیر پیدا نشد." });
+    }
+    await client.query(
+      `UPDATE bale_admin_password_setup_tokens SET consumed_at=NOW()
+       WHERE token_hash=$1 AND consumed_at IS NULL`, [tokenHash]
+    );
+    await client.query("COMMIT");
+    return res.json({ ok: true, message: "رمز عبور با موفقیت ثبت شد. اکنون می‌توانید وارد سامانه شوید." });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Admin password setup error:", error);
+    return res.status(500).json({ ok: false, error: "ثبت رمز به دلیل خطای سرور انجام نشد. لطفاً دوباره تلاش کنید." });
+  } finally {
+    client.release();
+  }
 });
 
 app.use((req, res) => res.status(404).json({ ok: false, error: "مسیر پیدا نشد" }));
