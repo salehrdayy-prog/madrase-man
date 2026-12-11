@@ -74,10 +74,28 @@
 
         if (currentUser.role !== 'teacher') { window.location.href = 'index.html'; throw new Error('Not teacher'); }
 
-        const activeClassId = localStorage.getItem('activeClassId');
-        const activeClassName = localStorage.getItem('activeClassName') || '—';
+        const classParams = new URLSearchParams(window.location.search);
+        const queryClassId = classParams.get('classId');
+        const storedClassId = localStorage.getItem('activeClassId');
+        const candidateClassId = queryClassId !== null ? queryClassId : storedClassId;
+        const activeClassId = candidateClassId && /^[1-9]\d*$/.test(candidateClassId) && Number.isSafeInteger(Number(candidateClassId))
+            ? String(Number(candidateClassId))
+            : null;
 
-        if (!activeClassId) { alert('کلاسی انتخاب نشده!'); window.location.href = 'teacher_home.html'; throw new Error('No class'); }
+        if (activeClassId) {
+            localStorage.setItem('activeClassId', activeClassId);
+        }
+
+        const queryClassName = classParams.get('className');
+        const activeClassName = queryClassName !== null
+            ? (queryClassName.trim() || '—')
+            : (localStorage.getItem('activeClassName') || '—');
+
+        if (activeClassId && queryClassName !== null) {
+            localStorage.setItem('activeClassName', activeClassName);
+        }
+
+        if (!activeClassId) { alert('کلاسی انتخاب نشده یا شناسه کلاس معتبر نیست!'); window.location.href = 'teacher_home.html'; throw new Error('No valid class'); }
 
         let studentsData = [];
         let attendanceData = {};

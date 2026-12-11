@@ -71,8 +71,6 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
   <div class="top-buttons">
    <button class="btn-assignments" onclick="location.href='assignments.html'">📚 تکالیف</button>
    <button class="btn-events" onclick="location.href='events.html'">📅 رویدادها</button>
-   <button class="btn-events" onclick="location.href='daily-assistant.html'">🤖 دستیار روزانه</button>
-   <button class="btn-events" onclick="location.href='report_card.html'">🎓 کارنامه ترمی</button>
    <button class="btn-logout" onclick="logout()">🚪 خروج</button>
   </div>
  </div>
@@ -241,8 +239,8 @@ async function loadClasses(){
      </div>
      <div class="class-actions">
       <button class="btn-view" onclick="openClassModal(${Number(c.id)},'${esc(c.name).replace(/'/g,"&#39;")}')">👥 مدیریت</button>
-      <button class="btn-grades" onclick="location.href='dashboard.html'">📝 نمرات</button>
-      <button class="btn-attendance" onclick="location.href='attendance.html'">📋 حضور</button>
+      <button class="btn-grades" onclick="openClassPage('dashboard.html',${Number(c.id)})">📝 نمرات</button>
+      <button class="btn-attendance" onclick="openClassPage('attendance.html',${Number(c.id)})">📋 حضور</button>
       <button class="btn-reports" onclick="openReportModal(${Number(c.id)})">📊 گزارش‌گیری</button>
       <button class="btn-delete" onclick="deleteClass(${Number(c.id)})">🗑️</button>
      </div>
@@ -255,6 +253,24 @@ async function loadClasses(){
  }catch(e){
   box.innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;
  }
+}
+
+function openClassPage(page,classId,className){
+ const id=Number(classId);
+ if(!Number.isSafeInteger(id)||id<=0){
+  alert('شناسه کلاس معتبر نیست.');
+  return;
+ }
+ const selectedClass=teacherClasses.find(item=>Number(item.id)===id);
+ if(!selectedClass){
+  alert('کلاس انتخاب‌شده در فهرست کلاس‌های شما پیدا نشد.');
+  return;
+ }
+ const name=String(selectedClass.name??'').trim();
+ localStorage.setItem('activeClassId',String(id));
+ localStorage.setItem('activeClassName',name||'—');
+ const params=new URLSearchParams({classId:String(id),className:name||'—'});
+ location.href=`${page}?${params.toString()}`;
 }
 
 function updateReportClassOptions(){
