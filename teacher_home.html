@@ -85,6 +85,7 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
   <div class="form-row">
    <div><label>نام کلاس</label><input type="text" id="newClassName" placeholder="مثلاً: دهم ریاضی"></div>
    <div><label>نام درس (اختیاری)</label><input type="text" id="newClassSubject" placeholder="مثلاً: ریاضی"></div>
+   <div style="flex-basis:100%"><label>پایه/کلاس دانش‌آموزان</label><select id="newStudentGroup"><option value="">در حال دریافت فهرست پایه‌ها...</option></select></div>
   </div>
   <button class="primary" onclick="createClass()" style="margin-top:12px">📚 ساخت کلاس</button>
  </div>
@@ -208,8 +209,17 @@ window.onload=()=>{
  document.getElementById('welcomeMsg').innerText=`👋 خوش آمدید، ${currentUser.username}`;
  document.getElementById('schoolNameMsg').innerText=`🏫 مدرسه: ${currentUser.schoolName||'—'}`;
  document.getElementById('reportDate').value=localToday();
+ loadStudentGroups();
  loadClasses();
 };
+
+async function loadStudentGroups(){
+ const select=document.getElementById('newStudentGroup');
+ try{const res=await fetch(API_BASE+'/teacher/student-groups',{headers:authHeaders()});const data=await res.json();
+  if(!data.ok){select.innerHTML='<option value="">دریافت پایه‌ها ناموفق بود</option>';return;}
+  select.innerHTML='<option value="">-- انتخاب پایه/کلاس --</option>'+(data.groups||[]).map(g=>`<option value="${Number(g.id)}">${esc(g.name)} (${Number(g.student_count)||0} دانش‌آموز)</option>`).join('');
+ }catch(e){select.innerHTML='<option value="">خطای دریافت پایه‌ها</option>';}
+}
 
 async function loadClasses(){
  const box=document.getElementById('classesList');
@@ -237,7 +247,7 @@ async function loadClasses(){
      <div>
       <div class="class-name">📚 ${esc(c.name)}</div>
       ${c.subject?`<div class="class-subject">📘 درس: ${esc(c.subject)}</div>`:''}
-      <div class="class-meta">${Number(c.student_count)||0} دانش‌آموز</div>
+      <div class="class-meta">${Number(c.student_count)||0} دانش‌آموز${c.student_group_name?` • فهرست: ${esc(c.student_group_name)}`:''}</div>
      </div>
      <div class="class-actions">
       <button class="btn-view" onclick="openClassModal(${Number(c.id)},'${esc(c.name).replace(/'/g,"&#39;")}')">👥 مدیریت</button>
@@ -292,17 +302,19 @@ function updateReportClassOptions(){
 async function createClass(){
  const name=document.getElementById('newClassName').value.trim();
  const subject=document.getElementById('newClassSubject').value.trim();
+ const studentGroupId=document.getElementById('newStudentGroup').value;
 
  if(!name){
   alert('نام کلاس الزامی است!');
   return;
  }
+ if(!studentGroupId){alert('لطفاً پایه/کلاس دانش‌آموزان را انتخاب کنید.');return;}
 
  try{
   const res=await fetch(API_BASE+'/teacher/classes',{
    method:'POST',
    headers:authHeaders(),
-   body:JSON.stringify({name,subject})
+   body:JSON.stringify({name,subject,studentGroupId})
   });
 
   const data=await res.json();
@@ -310,6 +322,7 @@ async function createClass(){
   if(data.ok){
    document.getElementById('newClassName').value='';
    document.getElementById('newClassSubject').value='';
+   document.getElementById('newStudentGroup').value='';
    loadClasses();
   }else{
    alert('❌ '+data.error);
@@ -358,14 +371,10 @@ async function loadStudentsInModal(){
    return;
   }
 
-  let html=`
-   <div style="margin-bottom:15px;border-bottom:1px solid #30363d;padding-bottom:15px">
-    <h4 style="color:#d29922;margin-bottom:10px">➕ افزودن دانش‌آموز</h4>
-    <textarea id="newStudentNames" placeholder="هر خط، یک نام" style="min-height:80px;margin-bottom:8px"></textarea>
-    <button type="button" id="createStudentsButton" class="primary" onclick="createStudents()">افزودن</button>
-   </div>
-   <h4 style="color:#58a6ff;margin-bottom:10px">👨‍🎓 لیست دانش‌آموزان (${data.students.length})</h4>
-  `;
+  let html=data.studentGroupId
+   ? `<div style="margin-bottom:15px;border:1px solid #238636;border-radius:8px;padding:12px"><b style="color:#3fb950">اتصال به فهرست مدرسه: ${esc(data.studentGroupName||'')}</b><p style="color:#8b949e;font-size:12px;line-height:1.8;margin-top:6px">دانش‌آموزان این کلاس از فهرستی که مدیر ثبت کرده اضافه شده‌اند. برای اصلاح فهرست با مدیر مدرسه هماهنگ کنید.</p></div>`
+   : `<div style="margin-bottom:15px;border-bottom:1px solid #30363d;padding-bottom:15px"><h4 style="color:#d29922;margin-bottom:10px">➕ افزودن دانش‌آموز (روش قدیمی)</h4><textarea id="newStudentNames" placeholder="هر خط، یک نام" style="min-height:80px;margin-bottom:8px"></textarea><button type="button" id="createStudentsButton" class="primary" onclick="createStudents()">افزودن</button></div>`;
+  html+=`<h4 style="color:#58a6ff;margin-bottom:10px">👨‍🎓 لیست دانش‌آموزان (${data.students.length})</h4>`;
 
   if(!data.students.length){
    html+='<p style="color:#8b949e">هنوز دانش‌آموزی اضافه نشده.</p>';
@@ -376,6 +385,7 @@ async function loadStudentsInModal(){
     <div class="student-row">
      <div>
       <div class="student-name">👤 ${esc(s.name)}</div>
+      ${s.student_code?`<div style="font-size:10px;color:#8b949e">کد دانش‌آموزی: ${esc(s.student_code)}</div>`:''}
       ${s.must_change_password?'<div style="font-size:10px;color:#d29922">⚠️ رمز اولیه هنوز تغییر نکرده است</div>':''}
      </div>
      <div style="display:flex;gap:5px;flex-wrap:wrap">
@@ -472,7 +482,7 @@ async function createStudents(){
 }
 
 async function resetStudentPass(id){
- if(!confirm('آیا مطمئن هستید؟ رمز قبلی باطل می‌شود.'))return;
+ if(!confirm('رمز این دانش‌آموز در تمام درس‌های مدرسه تغییر می‌کند و رمز قبلی باطل می‌شود. ادامه می‌دهید؟'))return;
 
  try{
   const res=await fetch(`${API_BASE}/teacher/reset-student-password/${id}`,{
@@ -496,7 +506,7 @@ async function resetStudentPass(id){
 }
 
 async function deleteStudent(id){
- if(!confirm('حذف دانش‌آموز؟'))return;
+ if(!confirm('دانش‌آموز فقط از این کلاس درسی حذف می‌شود؛ حساب اصلی و سایر درس‌های او باقی می‌ماند. ادامه می‌دهید؟'))return;
 
  try{
   const res=await fetch(`${API_BASE}/teacher/students/${id}`,{

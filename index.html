@@ -81,9 +81,10 @@
         </div>
 
         <div id="studentFields" style="display:block;">
-            <div class="input-group">
-                <label>نام کلاس</label>
-                <input type="text" id="className" placeholder="کلاس خود را وارد کنید">
+            <label style="display:flex;align-items:center;gap:7px;color:#8b949e;font-size:12px;margin:6px 0 12px"><input type="checkbox" id="legacyStudentLogin" onchange="toggleLegacyStudentLogin()" style="width:auto"> ورود با اطلاعات حساب قدیمی</label>
+            <div class="input-group" id="legacyClassField" style="display:none">
+                <label>نام کلاس حساب قدیمی</label>
+                <input type="text" id="legacyClassName" placeholder="نام کلاسی که قبلاً در آن ثبت شده‌اید">
             </div>
         </div>
 
@@ -95,8 +96,8 @@
         </div>
 
         <div class="input-group">
-            <label>نام و نام خانوادگی / نام کاربری</label>
-            <input type="text" id="fullName" placeholder="مثال: صالح رضایی">
+            <label id="identityLabel">کد دانش‌آموزی</label>
+            <input type="text" id="fullName" placeholder="مثال: ST-12AB34CD">
         </div>
         <div class="input-group">
             <label>رمز عبور</label>
@@ -342,8 +343,7 @@ async function baleOwnerRequest(action) {
         {
             method: "POST",
             headers: {
-                "Content-Type": "application/json",
-                "X-Owner-Secret": ownerSecretCache
+                "Content-Type": "application/json"
             },
             body: JSON.stringify({
                 ownerSecret: ownerSecretCache
@@ -368,11 +368,10 @@ async function checkBaleStatus() {
         const data = await baleOwnerRequest("status");
 
         if (data.connected) {
-            const botName = data.bot?.username ? `@${data.bot.username}` : (data.bot?.first_name || "ربات بله");
             box.innerHTML =
-                `🟢 توکن ربات معتبر است<br>` +
-                `🤖 نام: ${botName}<br>` +
-                `🔗 وب‌هوک: ${data.webhookActive ? 'فعال' : 'غیرفعال'}`;
+                `🟢 ربات متصل است<br>` +
+                `🤖 نام: ${data.bot.name}<br>` +
+                `📨 پیام‌های در انتظار: ${data.pendingUpdates}`;
         } else {
             box.innerHTML =
                 `🔴 ربات متصل نیست<br>` +
@@ -399,9 +398,11 @@ async function connectBaleBot() {
     try {
         const data = await baleOwnerRequest("connect");
 
-        box.innerText = "✅ درخواست اتصال وب‌هوک با موفقیت ثبت شد. برای بررسی نهایی، وضعیت اتصال را دوباره بررسی کنید.";
-        await checkBaleStatus();
-        alert("✅ درخواست اتصال ربات با موفقیت انجام شد");
+        box.innerText =
+            "✅ " + data.message +
+            "\n🤖 نام ربات: " + data.bot.name;
+
+        alert("✅ ربات با موفقیت متصل شد");
     } catch (error) {
         box.innerText = "❌ " + error.message;
     }
@@ -417,7 +418,7 @@ async function disconnectBaleBot() {
 
     try {
         const data = await baleOwnerRequest("disconnect");
-        box.innerText = "🔴 درخواست قطع اتصال وب‌هوک انجام شد.";
+        box.innerText = "🔴 " + data.message;
         alert("اتصال ربات قطع شد");
     } catch (error) {
         box.innerText = "❌ " + error.message;
@@ -434,10 +435,23 @@ async function disconnectBaleBot() {
             
             document.getElementById('studentFields').style.display = (role === 'student') ? 'block' : 'none';
             document.getElementById('teacherFields').style.display = (role === 'teacher') ? 'block' : 'none';
+            const identityLabel=document.getElementById('identityLabel');
+            const identityInput=document.getElementById('fullName');
+            if(role==='student'){identityLabel.innerText='کد دانش‌آموزی';identityInput.placeholder='مثلاً ST-12AB34CD';if(document.getElementById('legacyStudentLogin')?.checked)toggleLegacyStudentLogin();}
+            else if(role==='teacher'){identityLabel.innerText='نام کاربری معلم';identityInput.placeholder='نام کاربری';}
+            else{identityLabel.innerText='نام کاربری مدیر';identityInput.placeholder='نام کاربری';}
             
             document.getElementById('roleHelperText').innerHTML =
                 (role === 'teacher') ? 'معلم هستید؟ لطفاً نام مدرسه، نام کاربری و رمز خود را وارد کنید.' :
-                (role === 'admin') ? 'مدیر هستید؟ لطفاً با نام کاربری و رمز وارد شوید.' : '';
+                (role === 'admin') ? 'مدیر هستید؟ لطفاً با نام کاربری و رمز وارد شوید.' : 'دانش‌آموز هستید؟ کد دانش‌آموزی و رمز عبور خود را وارد کنید.';
+        }
+
+        function toggleLegacyStudentLogin(){
+            const enabled=document.getElementById('legacyStudentLogin').checked;
+            document.getElementById('legacyClassField').style.display=enabled?'block':'none';
+            const label=document.getElementById('identityLabel');const input=document.getElementById('fullName');
+            if(enabled){label.innerText='نام و نام خانوادگی دانش‌آموز';input.placeholder='مثال: صالح رضایی';}
+            else{label.innerText='کد دانش‌آموزی';input.placeholder='مثلاً ST-12AB34CD';}
         }
 
         async function handleLogin() {
@@ -464,12 +478,7 @@ async function disconnectBaleBot() {
                     }
                     endpoint = '/login/teacher'; body = { schoolName: school, username: name, password: pass };
                 } else {
-                    const className = document.getElementById('className').value.trim();
-                    if (!className) { 
-                        err.innerText = "لطفاً نام کلاس را وارد کنید!"; err.classList.remove('hidden'); 
-                        btn.innerText = 'ورود به داشبورد'; btn.disabled = false; return; 
-                    }
-                    endpoint = '/login/student'; body = { className, name, password: pass };
+                    if(document.getElementById('legacyStudentLogin')?.checked){const className=document.getElementById('legacyClassName').value.trim();if(!className){err.innerText='نام کلاس حساب قدیمی را وارد کنید.';err.classList.remove('hidden');btn.innerText='ورود به داشبورد';btn.disabled=false;return;}endpoint='/login/student';body={className,name,password:pass};}else{endpoint='/login/student';body={studentCode:name,password:pass};}
                 }
 
                 const res = await fetch(API_BASE + endpoint, {

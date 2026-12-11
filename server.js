@@ -101,6 +101,38 @@ const initDB = async () => {
       id SERIAL PRIMARY KEY, class_id INT REFERENCES classes(id) ON DELETE CASCADE,
       name VARCHAR(255) NOT NULL, password VARCHAR(255) NOT NULL, created_at TIMESTAMP DEFAULT NOW()
     )`);
+    // دفتر پایه‌ها و حساب‌های یکتای دانش‌آموز در سطح مدرسه
+    await pool.query(`CREATE TABLE IF NOT EXISTS student_groups (
+      id SERIAL PRIMARY KEY,
+      admin_id INT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+      name VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW(),
+      UNIQUE(admin_id, name)
+    )`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS student_accounts (
+      id BIGSERIAL PRIMARY KEY,
+      admin_id INT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+      group_id INT NOT NULL REFERENCES student_groups(id) ON DELETE RESTRICT,
+      student_code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(255) NOT NULL,
+      password VARCHAR(255) NOT NULL,
+      password_encrypted TEXT,
+      must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
+      password_last_changed TIMESTAMP,
+      created_at TIMESTAMP DEFAULT NOW()
+    )`);
+    await pool.query(`ALTER TABLE students ADD COLUMN IF NOT EXISTS account_id BIGINT REFERENCES student_accounts(id) ON DELETE SET NULL`);
+    await pool.query(`ALTER TABLE classes ADD COLUMN IF NOT EXISTS student_group_id INT REFERENCES student_groups(id) ON DELETE SET NULL`);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_students_class_account_unique
+      ON students(class_id, account_id) WHERE account_id IS NOT NULL`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_student_accounts_admin_group ON student_accounts(admin_id, group_id)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_students_account_id ON students(account_id)`);
+    // دو گروه نمونه برای هر مدرسه؛ مدیر می‌تواند نام آن‌ها را ویرایش کند.
+    await pool.query(`INSERT INTO student_groups(admin_id, name)
+      SELECT a.id, seed.name FROM admins a
+      CROSS JOIN (VALUES ('نهم'), ('هشتم')) AS seed(name)
+      WHERE NOT EXISTS (SELECT 1 FROM student_groups g WHERE g.admin_id=a.id)`);
+
     await pool.query(`CREATE TABLE IF NOT EXISTS grades (
       id SERIAL PRIMARY KEY, class_id INT REFERENCES classes(id) ON DELETE CASCADE,
       student_id INT REFERENCES students(id) ON DELETE CASCADE, student_name VARCHAR(255),
@@ -552,32 +584,37 @@ app.post("/api/login/teacher", async (req, res) => {
   });
 });
 
-// ورود دانش‌آموز
+// ورود دانش‌آموز: حساب‌های جدید با کد یکتای دانش‌آموزی؛ حساب‌های قدیمی همچنان با روش قبلی
 app.post("/api/login/student", async (req, res) => {
-  const className = escapeStr(req.body?.className);
-  const name = escapeStr(req.body?.name);
+  const studentCode = String(req.body?.studentCode || "").trim().toUpperCase();
   const password = normalizePassword(req.body?.password);
-  const classResult = await pool.query("SELECT id FROM classes WHERE TRIM(name) = $1", [className]);
-  if (!classResult.rows.length) return res.status(401).json({ ok: false, error: "کلاس پیدا نشد" });
-  const studentResult = await pool.query(
-    "SELECT * FROM students WHERE class_id = $1 AND TRIM(name) = $2",
-    [classResult.rows[0].id, name]
-  );
-  if (!studentResult.rows.length) return res.status(401).json({ ok: false, error: "دانش‌آموز پیدا نشد" });
-  const student = studentResult.rows[0];
-  if (!(await bcrypt.compare(password, student.password))) {
-    return res.status(401).json({ ok: false, error: "رمز اشتباه است" });
-  }
-  const token = signToken({
-    id: student.id, role: "student", name: student.name, classId: student.class_id
-  });
-  res.json({
-    ok: true, token,
-    user: {
-      id: student.id, name: student.name, classId: student.class_id,
-      className, role: "student", mustChangePassword: student.must_change_password
+  if (studentCode) {
+    const result = await pool.query(`SELECT sa.*, g.name AS group_name, a.school_name
+      FROM student_accounts sa
+      JOIN student_groups g ON g.id=sa.group_id
+      JOIN admins a ON a.id=sa.admin_id
+      WHERE UPPER(sa.student_code)=UPPER($1)`, [studentCode]);
+    if (!result.rows.length || !(await bcrypt.compare(password, result.rows[0].password))) {
+      return res.status(401).json({ ok:false, error:"کد دانش‌آموزی یا رمز عبور اشتباه است" });
     }
-  });
+    const student=result.rows[0];
+    const token=signToken({id:Number(student.id), studentAccountId:Number(student.id), schoolId:student.admin_id, role:"student", name:student.name});
+    return res.json({ok:true,token,user:{id:Number(student.id),studentAccountId:Number(student.id),studentCode:student.student_code,name:student.name,groupName:student.group_name,schoolName:student.school_name,role:"student",mustChangePassword:student.must_change_password}});
+  }
+  // سازگاری ورود دانش‌آموزانی که قبل از این قابلیت حساب داشته‌اند
+  const className=escapeStr(req.body?.className);
+  const name=escapeStr(req.body?.name);
+  const classResult=await pool.query(`SELECT c.id,c.name,t.admin_id FROM classes c JOIN teachers t ON t.id=c.teacher_id WHERE TRIM(c.name)=$1`,[className]);
+  if(!classResult.rows.length)return res.status(401).json({ok:false,error:"کلاس پیدا نشد"});
+  const classIds=classResult.rows.map(x=>x.id);
+  const studentResult=await pool.query(`SELECT s.* FROM students s WHERE s.class_id=ANY($1::int[]) AND TRIM(s.name)=$2 ORDER BY s.id`,[classIds,name]);
+  for(const student of studentResult.rows){
+    if(await bcrypt.compare(password,student.password)){
+      const token=signToken({id:student.id,role:"student",name:student.name,classId:student.class_id});
+      return res.json({ok:true,token,user:{id:student.id,name:student.name,classId:student.class_id,className,role:"student",mustChangePassword:student.must_change_password}});
+    }
+  }
+  return res.status(401).json({ok:false,error:"دانش‌آموز یا رمز عبور پیدا نشد"});
 });
 
 // تغییر رمز فقط برای دانش‌آموز؛ معلم باید از مدیر درخواست کند
@@ -598,17 +635,20 @@ app.post("/api/user/change-password", async (req, res) => {
   if (!oldP || !newP || newP.length < 6) {
     return res.status(400).json({ ok: false, error: "رمز جدید باید حداقل ۶ کاراکتر باشد" });
   }
-  const result = await pool.query("SELECT password FROM students WHERE id = $1", [payload.id]);
-  if (!result.rows.length) return res.status(404).json({ ok: false, error: "دانش‌آموز پیدا نشد" });
-  if (!(await bcrypt.compare(oldP, result.rows[0].password))) {
-    return res.status(401).json({ ok: false, error: "رمز فعلی اشتباه است" });
-  }
   const hashed = await bcrypt.hash(newP, 10);
-  await pool.query(
-    `UPDATE students SET password = $1, password_encrypted = $2,
-     must_change_password = false, password_last_changed = NOW() WHERE id = $3`,
-    [hashed, encryptPassword(newP), payload.id]
-  );
+  const encrypted = encryptPassword(newP);
+  if (payload.studentAccountId) {
+    const result=await pool.query("SELECT password FROM student_accounts WHERE id=$1",[payload.studentAccountId]);
+    if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
+    if(!(await bcrypt.compare(oldP,result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
+    await pool.query(`UPDATE student_accounts SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,payload.studentAccountId]);
+    await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE account_id=$3`,[hashed,encrypted,payload.studentAccountId]);
+  } else {
+    const result=await pool.query("SELECT password FROM students WHERE id=$1",[payload.id]);
+    if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
+    if(!(await bcrypt.compare(oldP,result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
+    await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,payload.id]);
+  }
   res.json({ ok: true, message: "رمز با موفقیت تغییر یافت" });
 });
 
@@ -654,11 +694,12 @@ app.post("/api/admin/students/:id/password", authMiddleware("admin"), checkAdmin
     return res.status(401).json({ ok: false, error: "رمز عبور مدیر اشتباه است" });
   }
   const result = await pool.query(`
-    SELECT s.password_encrypted
+    SELECT COALESCE(sa.password_encrypted, s.password_encrypted) AS password_encrypted
     FROM students s
-    JOIN classes c ON c.id = s.class_id
-    JOIN teachers t ON t.id = c.teacher_id
-    WHERE s.id = $1 AND t.admin_id = $2
+    LEFT JOIN student_accounts sa ON sa.id=s.account_id
+    LEFT JOIN classes c ON c.id=s.class_id
+    LEFT JOIN teachers t ON t.id=c.teacher_id
+    WHERE s.id=$1 AND (sa.admin_id=$2 OR t.admin_id=$2)
   `, [req.params.id, req.user.id]);
   if (!result.rows.length) return res.status(404).json({ ok: false, error: "دانش‌آموز پیدا نشد" });
   const password = decryptPassword(result.rows[0].password_encrypted);
@@ -666,6 +707,89 @@ app.post("/api/admin/students/:id/password", authMiddleware("admin"), checkAdmin
     return res.status(409).json({ ok: false, error: "رمز قبلی قابل بازیابی نیست؛ رمز دانش‌آموز را بازنشانی کنید." });
   }
   res.json({ ok: true, password });
+});
+
+async function ensureDefaultStudentGroups(adminId){
+  await pool.query(`INSERT INTO student_groups(admin_id,name) VALUES($1,'نهم'),($1,'هشتم') ON CONFLICT(admin_id,name) DO NOTHING`,[adminId]);
+}
+
+// ================== بانک دانش‌آموزان مدرسه ==================
+app.get("/api/admin/student-groups", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  await ensureDefaultStudentGroups(req.user.id);
+  const result=await pool.query(`SELECT g.id,g.name,g.created_at,COUNT(sa.id)::int AS student_count
+    FROM student_groups g LEFT JOIN student_accounts sa ON sa.group_id=g.id
+    WHERE g.admin_id=$1 GROUP BY g.id ORDER BY g.id`,[req.user.id]);
+  res.json({ok:true,groups:result.rows});
+});
+app.post("/api/admin/student-groups", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const name=escapeStr(req.body?.name);
+  if(!name)return res.status(400).json({ok:false,error:"نام پایه یا کلاس را وارد کنید"});
+  try{const result=await pool.query(`INSERT INTO student_groups(admin_id,name) VALUES($1,$2) RETURNING id,name`,[req.user.id,name]);res.json({ok:true,group:result.rows[0]});}
+  catch(e){if(e.code==="23505")return res.status(409).json({ok:false,error:"این نام قبلاً ثبت شده است"});throw e;}
+});
+app.put("/api/admin/student-groups/:id", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const name=escapeStr(req.body?.name);if(!name)return res.status(400).json({ok:false,error:"نام جدید را وارد کنید"});
+  try{const result=await pool.query(`UPDATE student_groups SET name=$1 WHERE id=$2 AND admin_id=$3 RETURNING id,name`,[name,req.params.id,req.user.id]);if(!result.rows.length)return res.status(404).json({ok:false,error:"پایه پیدا نشد"});res.json({ok:true,group:result.rows[0]});}
+  catch(e){if(e.code==="23505")return res.status(409).json({ok:false,error:"این نام قبلاً ثبت شده است"});throw e;}
+});
+app.get("/api/admin/student-groups/:id/students", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const group=await pool.query("SELECT id,name FROM student_groups WHERE id=$1 AND admin_id=$2",[req.params.id,req.user.id]);
+  if(!group.rows.length)return res.status(404).json({ok:false,error:"پایه پیدا نشد"});
+  const students=await pool.query(`SELECT id,student_code,name,must_change_password,created_at FROM student_accounts WHERE group_id=$1 AND admin_id=$2 ORDER BY name,id`,[req.params.id,req.user.id]);
+  res.json({ok:true,group:group.rows[0],students:students.rows});
+});
+app.post("/api/admin/student-groups/:id/students", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const group=await pool.query("SELECT id FROM student_groups WHERE id=$1 AND admin_id=$2",[req.params.id,req.user.id]);
+  if(!group.rows.length)return res.status(404).json({ok:false,error:"پایه پیدا نشد"});
+  let names=Array.isArray(req.body?.names)?req.body.names:[];
+  names=names.map(x=>escapeStr(x)).filter(Boolean);
+  if(!names.length)return res.status(400).json({ok:false,error:"نام دانش‌آموزان را هر کدام در یک خط وارد کنید"});
+  if(names.length>500)return res.status(400).json({ok:false,error:"در هر بار حداکثر ۵۰۰ دانش‌آموز وارد کنید"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const created=[];
+    for(const name of names){
+      let studentCode;
+      for(let attempt=0;attempt<5;attempt++){
+        studentCode="ST-"+crypto.randomBytes(4).toString("hex").toUpperCase();
+        const exists=await client.query("SELECT 1 FROM student_accounts WHERE student_code=$1",[studentCode]);
+        if(!exists.rows.length)break;
+        studentCode=null;
+      }
+      if(!studentCode)throw new Error("ساخت کد یکتای دانش‌آموز ممکن نشد");
+      const tempPassword=crypto.randomBytes(4).toString("hex").toUpperCase();
+      const hashed=await bcrypt.hash(tempPassword,10);
+      const encrypted=encryptPassword(tempPassword);
+      const result=await client.query(`INSERT INTO student_accounts(admin_id,group_id,student_code,name,password,password_encrypted,must_change_password,password_last_changed)
+        VALUES($1,$2,$3,$4,$5,$6,true,NOW()) RETURNING id,student_code,name`,[req.user.id,req.params.id,studentCode,name,hashed,encrypted]);
+      created.push({...result.rows[0],tempPassword});
+    }
+    // اگر معلم‌ها از قبل برای این پایه کلاس درسی ساخته باشند، عضویت دانش‌آموزان تازه‌وارد خودکار ایجاد شود.
+    await client.query(`INSERT INTO students(class_id,name,password,password_encrypted,must_change_password,password_last_changed,account_id)
+      SELECT c.id,sa.name,sa.password,sa.password_encrypted,sa.must_change_password,sa.password_last_changed,sa.id
+      FROM student_accounts sa JOIN classes c ON c.student_group_id=sa.group_id
+      JOIN teachers t ON t.id=c.teacher_id AND t.admin_id=sa.admin_id
+      WHERE sa.group_id=$1 AND sa.admin_id=$2
+      ON CONFLICT DO NOTHING`,[req.params.id,req.user.id]);
+    await client.query("COMMIT");
+    res.json({ok:true,created,count:created.length});
+  }catch(e){await client.query("ROLLBACK");console.error("Bulk student import:",e);res.status(500).json({ok:false,error:"ثبت گروهی دانش‌آموزان انجام نشد"});}
+  finally{client.release();}
+});
+app.post("/api/admin/student-accounts/:id/password", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const adminPassword=normalizePassword(req.body?.adminPassword);
+  if(!(await verifyAccountPassword("admins",req.user.id,adminPassword)))return res.status(401).json({ok:false,error:"رمز عبور مدیر اشتباه است"});
+  const result=await pool.query("SELECT password_encrypted FROM student_accounts WHERE id=$1 AND admin_id=$2",[req.params.id,req.user.id]);
+  if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
+  const password=decryptPassword(result.rows[0].password_encrypted);
+  if(!password)return res.status(409).json({ok:false,error:"رمز قابل بازیابی نیست؛ رمز را بازنشانی کنید."});
+  res.json({ok:true,password});
+});
+app.delete("/api/admin/student-accounts/:id", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
+  const result=await pool.query("DELETE FROM student_accounts WHERE id=$1 AND admin_id=$2 RETURNING id",[req.params.id,req.user.id]);
+  if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
+  res.json({ok:true});
 });
 
 // ساخت معلم
@@ -757,10 +881,21 @@ app.delete("/api/admin/teachers/:id", authMiddleware("admin"), checkAdminSubscri
 });
 
 // ================== پنل معلم ==================
+// پایه‌های ثبت‌شده توسط مدیر همان مدرسه
+app.get("/api/teacher/student-groups", authMiddleware("teacher"), checkTeacherSubscription, async (req,res)=>{
+  await ensureDefaultStudentGroups(req.user.schoolId);
+  const result=await pool.query(`SELECT g.id,g.name,COUNT(sa.id)::int AS student_count
+    FROM student_groups g LEFT JOIN student_accounts sa ON sa.group_id=g.id
+    WHERE g.admin_id=$1 GROUP BY g.id ORDER BY g.id`,[req.user.schoolId]);
+  res.json({ok:true,groups:result.rows});
+});
+
 app.get("/api/teacher/classes", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   const result = await pool.query(`
-    SELECT c.*, (SELECT COUNT(*) FROM students WHERE class_id = c.id) AS student_count
-    FROM classes c WHERE teacher_id = $1 ORDER BY c.id DESC
+    SELECT c.*, (SELECT COUNT(*) FROM students WHERE class_id = c.id) AS student_count,
+      g.name AS student_group_name
+    FROM classes c LEFT JOIN student_groups g ON g.id=c.student_group_id
+    WHERE c.teacher_id = $1 ORDER BY c.id DESC
   `, [req.user.id]);
   res.json({ ok: true, classes: result.rows });
 });
@@ -768,11 +903,21 @@ app.get("/api/teacher/classes", authMiddleware("teacher"), checkTeacherSubscript
 app.post("/api/teacher/classes", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
   const name = escapeStr(req.body?.name);
   if (!name) return res.status(400).json({ ok: false, error: "نام کلاس الزامی است" });
-  const result = await pool.query(
-    "INSERT INTO classes (teacher_id, name, subject) VALUES ($1, $2, $3) RETURNING *",
-    [req.user.id, name, escapeStr(req.body?.subject)]
-  );
-  res.json({ ok: true, class: result.rows[0] });
+  const groupId=req.body?.studentGroupId?Number(req.body.studentGroupId):null;
+  if(!groupId)return res.status(400).json({ok:false,error:"لطفاً پایه/کلاس دانش‌آموزان را انتخاب کنید"});
+  const groupCheck=await pool.query("SELECT id FROM student_groups WHERE id=$1 AND admin_id=$2",[groupId,req.user.schoolId]);
+  if(!groupCheck.rows.length)return res.status(400).json({ok:false,error:"پایه انتخاب‌شده متعلق به مدرسه شما نیست"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query("INSERT INTO classes (teacher_id,name,subject,student_group_id) VALUES($1,$2,$3,$4) RETURNING *",[req.user.id,name,escapeStr(req.body?.subject),groupId]);
+    await client.query(`INSERT INTO students(class_id,name,password,password_encrypted,must_change_password,password_last_changed,account_id)
+      SELECT $1,sa.name,sa.password,sa.password_encrypted,sa.must_change_password,sa.password_last_changed,sa.id
+      FROM student_accounts sa WHERE sa.group_id=$2 AND sa.admin_id=$3
+      ON CONFLICT DO NOTHING`,[result.rows[0].id,groupId,req.user.schoolId]);
+    await client.query("COMMIT");
+    res.json({ok:true,class:result.rows[0]});
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
 });
 
 app.delete("/api/teacher/classes/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
@@ -784,11 +929,12 @@ app.get("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTea
   if (!(await verifyTeacherOwnsClass(req.user.id, req.params.id))) {
     return res.status(403).json({ ok: false, error: "دسترسی به این کلاس ندارید" });
   }
-  const result = await pool.query(
-    "SELECT id, name, must_change_password FROM students WHERE class_id = $1 ORDER BY name ASC",
-    [req.params.id]
-  );
-  res.json({ ok: true, students: result.rows });
+  const result = await pool.query(`SELECT s.id,s.name,COALESCE(sa.must_change_password,s.must_change_password) AS must_change_password,
+      s.account_id,sa.student_code
+    FROM students s LEFT JOIN student_accounts sa ON sa.id=s.account_id
+    WHERE s.class_id=$1 ORDER BY s.name ASC`,[req.params.id]);
+  const cls=await pool.query(`SELECT c.student_group_id,g.name AS student_group_name FROM classes c LEFT JOIN student_groups g ON g.id=c.student_group_id WHERE c.id=$1`,[req.params.id]);
+  res.json({ok:true,students:result.rows,studentGroupId:cls.rows[0]?.student_group_id||null,studentGroupName:cls.rows[0]?.student_group_name||null});
 });
 
 // مشاهده رمز دانش‌آموز توسط معلم همان کلاس با تأیید رمز معلم
@@ -798,9 +944,10 @@ app.post("/api/teacher/students/:id/password", authMiddleware("teacher"), checkT
     return res.status(401).json({ ok: false, error: "رمز عبور معلم اشتباه است" });
   }
   const result = await pool.query(`
-    SELECT s.password_encrypted
-    FROM students s JOIN classes c ON c.id = s.class_id
-    WHERE s.id = $1 AND c.teacher_id = $2
+    SELECT COALESCE(sa.password_encrypted,s.password_encrypted) AS password_encrypted
+    FROM students s JOIN classes c ON c.id=s.class_id
+    LEFT JOIN student_accounts sa ON sa.id=s.account_id
+    WHERE s.id=$1 AND c.teacher_id=$2
   `, [req.params.id, req.user.id]);
   if (!result.rows.length) return res.status(404).json({ ok: false, error: "دانش‌آموز پیدا نشد" });
   const password = decryptPassword(result.rows[0].password_encrypted);
@@ -814,6 +961,8 @@ app.post("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTe
   if (!(await verifyTeacherOwnsClass(req.user.id, req.params.id))) {
     return res.status(403).json({ ok: false, error: "دسترسی به این کلاس ندارید" });
   }
+  const classGroup=await pool.query("SELECT student_group_id FROM classes WHERE id=$1",[req.params.id]);
+  if(classGroup.rows[0]?.student_group_id)return res.status(400).json({ok:false,error:"دانش‌آموزان این کلاس از فهرست مدرسه تأمین می‌شوند؛ برای تغییر فهرست با مدیر هماهنگ کنید."});
   let names = Array.isArray(req.body?.names) ? req.body.names : [req.body?.name];
   names = names.map(n => escapeStr(n)).filter(Boolean);
   if (!names.length) return res.status(400).json({ ok: false, error: "نام دانش‌آموز را وارد کنید" });
@@ -834,19 +983,18 @@ app.post("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTe
   res.json({ ok: true, created });
 });
 
-app.post("/api/teacher/reset-student-password/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
-  const tempPassword = crypto.randomBytes(4).toString("hex").toUpperCase();
-  const hashed = await bcrypt.hash(tempPassword, 10);
-  const encrypted = encryptPassword(tempPassword);
-  const result = await pool.query(`
-    UPDATE students s SET password = $1, password_encrypted = $2,
-      must_change_password = true, password_last_changed = NOW()
-    FROM classes c
-    WHERE s.class_id = c.id AND s.id = $3 AND c.teacher_id = $4
-    RETURNING s.id
-  `, [hashed, encrypted, req.params.id, req.user.id]);
-  if (!result.rows.length) return res.status(404).json({ ok: false, error: "دانش‌آموز پیدا نشد یا متعلق به کلاس شما نیست" });
-  res.json({ ok: true, tempPassword });
+app.post("/api/teacher/reset-student-password/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req,res)=>{
+  const tempPassword=crypto.randomBytes(4).toString("hex").toUpperCase();
+  const hashed=await bcrypt.hash(tempPassword,10);const encrypted=encryptPassword(tempPassword);
+  const membership=await pool.query(`SELECT s.id,s.account_id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=$1 AND c.teacher_id=$2`,[req.params.id,req.user.id]);
+  if(!membership.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد یا متعلق به کلاس شما نیست"});
+  if(membership.rows[0].account_id){
+    await pool.query(`UPDATE student_accounts SET password=$1,password_encrypted=$2,must_change_password=true,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,membership.rows[0].account_id]);
+    await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=true,password_last_changed=NOW() WHERE account_id=$3`,[hashed,encrypted,membership.rows[0].account_id]);
+  }else{
+    await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=true,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,req.params.id]);
+  }
+  res.json({ok:true,tempPassword});
 });
 
 app.delete("/api/teacher/students/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
@@ -1159,36 +1307,36 @@ app.delete("/api/teacher/events/:id", authMiddleware("teacher"), checkTeacherSub
   res.json({ ok: true });
 });
 
-// پنل دانش‌آموز
-app.get("/api/student/grades", authMiddleware("student"), async (req, res) => {
-  const result = await pool.query("SELECT * FROM grades WHERE student_id = $1 ORDER BY date DESC", [req.user.id]);
-  res.json({ ok: true, grades: result.rows });
+// پنل دانش‌آموز؛ حساب‌های جدید تمام درس‌ها و کلاس‌های متصل را یکجا می‌بینند
+app.get("/api/student/grades", authMiddleware("student"), async (req,res)=>{
+  const result=req.user.studentAccountId
+    ? await pool.query(`SELECT gr.*,c.name AS class_name,c.subject,t.username AS teacher_name FROM grades gr JOIN students s ON s.id=gr.student_id JOIN classes c ON c.id=gr.class_id JOIN teachers t ON t.id=c.teacher_id WHERE s.account_id=$1 ORDER BY gr.date DESC,gr.id DESC`,[req.user.studentAccountId])
+    : await pool.query(`SELECT gr.*,c.name AS class_name,c.subject,t.username AS teacher_name FROM grades gr LEFT JOIN classes c ON c.id=gr.class_id LEFT JOIN teachers t ON t.id=c.teacher_id WHERE gr.student_id=$1 ORDER BY gr.date DESC`,[req.user.id]);
+  res.json({ok:true,grades:result.rows});
 });
-app.get("/api/student/attendance", authMiddleware("student"), async (req, res) => {
-  const result = await pool.query("SELECT * FROM attendance WHERE student_id = $1 ORDER BY date DESC", [req.user.id]);
-  res.json({ ok: true, attendance: result.rows });
+app.get("/api/student/attendance", authMiddleware("student"), async (req,res)=>{
+  const result=req.user.studentAccountId
+    ? await pool.query(`SELECT a.*,c.name AS class_name,c.subject,t.username AS teacher_name FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id JOIN teachers t ON t.id=c.teacher_id WHERE s.account_id=$1 ORDER BY a.date DESC`,[req.user.studentAccountId])
+    : await pool.query(`SELECT a.*,c.name AS class_name,c.subject,t.username AS teacher_name FROM attendance a LEFT JOIN classes c ON c.id=a.class_id LEFT JOIN teachers t ON t.id=c.teacher_id WHERE a.student_id=$1 ORDER BY a.date DESC`,[req.user.id]);
+  res.json({ok:true,attendance:result.rows});
 });
-app.get("/api/student/assignments", authMiddleware("student"), async (req, res) => {
-  const classResult = await pool.query("SELECT name FROM classes WHERE id = $1", [req.user.classId]);
-  if (!classResult.rows.length) return res.json({ ok: true, assignments: [] });
-  const result = await pool.query(
-    `SELECT a.*, t.username AS teacher_name
-     FROM assignments a JOIN teachers t ON a.teacher_id = t.id
-     WHERE a.class_name = $1 ORDER BY a.created_at DESC`,
-    [classResult.rows[0].name]
-  );
-  res.json({ ok: true, assignments: result.rows });
+app.get("/api/student/classes", authMiddleware("student"), async (req,res)=>{
+  const result=req.user.studentAccountId
+    ? await pool.query(`SELECT c.id,c.name,c.subject,t.username AS teacher_name,g.name AS group_name FROM students s JOIN classes c ON c.id=s.class_id JOIN teachers t ON t.id=c.teacher_id LEFT JOIN student_groups g ON g.id=c.student_group_id WHERE s.account_id=$1 ORDER BY c.id`,[req.user.studentAccountId])
+    : await pool.query(`SELECT c.id,c.name,c.subject,t.username AS teacher_name FROM students s JOIN classes c ON c.id=s.class_id JOIN teachers t ON t.id=c.teacher_id WHERE s.id=$1`,[req.user.id]);
+  res.json({ok:true,classes:result.rows});
 });
-app.get("/api/student/events", authMiddleware("student"), async (req, res) => {
-  const classResult = await pool.query("SELECT name FROM classes WHERE id = $1", [req.user.classId]);
-  if (!classResult.rows.length) return res.json({ ok: true, events: [] });
-  const result = await pool.query(
-    `SELECT e.*, t.username AS teacher_name
-     FROM events e JOIN teachers t ON e.teacher_id = t.id
-     WHERE e.class_name = $1 OR e.class_name = '' ORDER BY e.date DESC`,
-    [classResult.rows[0].name]
-  );
-  res.json({ ok: true, events: result.rows });
+app.get("/api/student/assignments", authMiddleware("student"), async (req,res)=>{
+  const result=req.user.studentAccountId
+    ? await pool.query(`SELECT DISTINCT a.*,t.username AS teacher_name FROM students s JOIN classes c ON c.id=s.class_id JOIN assignments a ON a.teacher_id=(SELECT teacher_id FROM classes WHERE id=s.class_id) AND (a.class_name=c.name OR a.class_name IS NULL OR a.class_name='') JOIN teachers t ON t.id=a.teacher_id WHERE s.account_id=$1 ORDER BY a.created_at DESC`,[req.user.studentAccountId])
+    : await pool.query(`SELECT a.*,t.username AS teacher_name FROM classes c JOIN assignments a ON a.class_name=c.name JOIN teachers t ON t.id=a.teacher_id JOIN students s ON s.class_id=c.id WHERE s.id=$1 ORDER BY a.created_at DESC`,[req.user.id]);
+  res.json({ok:true,assignments:result.rows});
+});
+app.get("/api/student/events", authMiddleware("student"), async (req,res)=>{
+  const result=req.user.studentAccountId
+    ? await pool.query(`SELECT DISTINCT e.*,t.username AS teacher_name FROM students s JOIN classes c ON c.id=s.class_id JOIN events e ON e.teacher_id=(SELECT teacher_id FROM classes WHERE id=s.class_id) AND (e.class_name=c.name OR e.class_name IS NULL OR e.class_name='') JOIN teachers t ON t.id=e.teacher_id WHERE s.account_id=$1 ORDER BY e.date DESC`,[req.user.studentAccountId])
+    : await pool.query(`SELECT e.*,t.username AS teacher_name FROM students s JOIN classes c ON c.id=s.class_id JOIN events e ON e.teacher_id=c.teacher_id AND (e.class_name=c.name OR e.class_name='') JOIN teachers t ON t.id=e.teacher_id WHERE s.id=$1 ORDER BY e.date DESC`,[req.user.id]);
+  res.json({ok:true,events:result.rows});
 });
 
 // صفحه تعیین رمز مدیر از لینک امن و یک‌بارمصرفی که ربات بله می‌فرستد.

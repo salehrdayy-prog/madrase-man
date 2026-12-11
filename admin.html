@@ -47,9 +47,16 @@ th{color:#d29922;background:#0d1117}
 </head>
 <body>
 <div class="container">
-  <div class="top-bar"><h2>👔 پنل مدیریت مدیر</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary" onclick="location.href='daily-assistant.html'">🤖 دستیار روزانه</button><button class="logout-btn" onclick="logout()">🚪 خروج</button></div></div>
+  <div class="top-bar"><h2>👔 پنل مدیریت مدیر</h2><button class="logout-btn" onclick="logout()">🚪 خروج</button></div>
   <div class="admin-box" style="background:linear-gradient(135deg,rgba(31,111,235,.15),rgba(0,0,0,.3));border-color:#1f6feb">
     <h3 id="welcomeMsg">👋 خوش آمدید</h3><p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
+  </div>
+  <div class="admin-box" id="studentBankBox">
+    <h3>🎓 بانک دانش‌آموزان مدرسه</h3>
+    <p style="color:#8b949e;font-size:12px;line-height:1.9;margin-bottom:12px">هر پایه یا کلاس را یک‌بار بسازید و فهرست دانش‌آموزان را وارد کنید. معلم‌ها هنگام ساخت کلاس درسی، همین فهرست را انتخاب می‌کنند؛ برای هر درس حساب و رمز تازه ساخته نمی‌شود.</p>
+    <div class="form-row"><div><label>نام پایه یا کلاس جدید</label><input id="newStudentGroupName" placeholder="مثلاً: نهم ۹۰۱ یا نهم ب"></div></div>
+    <button class="primary" onclick="createStudentGroup()" style="margin-top:10px">➕ افزودن پایه تحصیلی</button>
+    <div id="studentGroupsList" style="margin-top:14px">در حال بارگذاری پایه‌ها...</div>
   </div>
   <div class="admin-box">
     <h3>➕ ساخت معلم جدید</h3>
@@ -61,6 +68,17 @@ th{color:#d29922;background:#0d1117}
     <button class="primary" onclick="createTeacher()" style="margin-top:12px">👨‍🏫 ساخت معلم</button>
   </div>
   <div class="admin-box"><h3>📋 لیست معلم‌ها</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div>
+</div>
+
+<div class="modal-overlay" id="studentGroupModal">
+  <div class="modal-box">
+    <h3 id="studentGroupModalTitle">مدیریت دانش‌آموزان</h3>
+    <p style="color:#8b949e;font-size:12px;line-height:1.8">هر دانش‌آموز را در یک خط بنویسید. برای هر نفر یک کد ورود و رمز اولیه یکتا ساخته می‌شود؛ اگر همان دانش‌آموز در چند درس باشد، حسابش مشترک می‌ماند.</p>
+    <textarea id="studentNamesInput" rows="8" placeholder="نام و نام خانوادگی دانش‌آموز اول&#10;نام و نام خانوادگی دانش‌آموز دوم" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-family:inherit;resize:vertical"></textarea>
+    <button class="primary" id="saveStudentNamesButton" onclick="saveGroupStudents()" style="margin-top:10px">ذخیره دانش‌آموزان</button>
+    <div id="groupStudentsResult" style="margin-top:14px"></div>
+    <button class="modal-close" onclick="document.getElementById('studentGroupModal').classList.remove('show')">بستن</button>
+  </div>
 </div>
 
 <div class="modal-overlay" id="detailsModal">
@@ -76,6 +94,8 @@ const token=localStorage.getItem('authToken');
 const currentUserStr=localStorage.getItem('currentUser');
 if(!token||!currentUserStr){location.href='index.html';throw new Error('No auth');}
 let currentUser;
+let activeStudentGroupId=null;
+let lastStudentCredentials=[];
 try{currentUser=JSON.parse(currentUserStr);}catch{localStorage.clear();location.href='index.html';throw new Error('Invalid user');}
 if(currentUser.role!=='admin'){location.href='index.html';throw new Error('Not admin');}
 function authHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+token};}
@@ -84,7 +104,64 @@ window.onload=()=>{
  document.getElementById('welcomeMsg').innerText=`👋 خوش آمدید، ${currentUser.username}`;
  document.getElementById('schoolNameMsg').innerText=`🏫 مدرسه: ${currentUser.schoolName||'—'}`;
  loadTeachers();
+ loadStudentGroups();
 };
+async function loadStudentGroups(){
+ const box=document.getElementById('studentGroupsList');box.textContent='در حال بارگذاری...';
+ try{
+  const res=await fetch(API_BASE+'/admin/student-groups',{headers:authHeaders()});const data=await res.json();
+  if(!data.ok){box.innerHTML=`<p style="color:#f85149">${esc(data.error)}</p>`;return;}
+  if(!data.groups.length){box.innerHTML='<p style="color:#8b949e">هنوز پایه‌ای ثبت نشده است.</p>';return;}
+  box.innerHTML=data.groups.map(g=>`<div class="teacher-card" style="margin-bottom:9px">
+   <div class="teacher-info"><div class="teacher-username">🎓 ${esc(g.name)}</div><div class="teacher-meta">${Number(g.student_count)||0} دانش‌آموز</div></div>
+   <div class="teacher-actions"><button class="btn-details" onclick="openStudentGroup(${Number(g.id)},'${esc(g.name).replace(/'/g,"&#39;")}')">👥 مدیریت دانش‌آموزان</button><button class="btn-show-pass" onclick="renameStudentGroup(${Number(g.id)},'${esc(g.name).replace(/'/g,"&#39;")}')">✏️ ویرایش نام</button></div>
+  </div>`).join('');
+ }catch(e){box.innerHTML='<p style="color:#f85149">خطای ارتباط با سرور</p>';}
+}
+async function createStudentGroup(){
+ const input=document.getElementById('newStudentGroupName');const name=input.value.trim();if(!name){alert('نام پایه یا کلاس را وارد کنید.');return;}
+ try{const res=await fetch(API_BASE+'/admin/student-groups',{method:'POST',headers:authHeaders(),body:JSON.stringify({name})});const data=await res.json();if(!data.ok){alert(data.error||'ثبت انجام نشد');return;}input.value='';await loadStudentGroups();openStudentGroup(data.group.id,data.group.name);}
+ catch(e){alert('خطای شبکه');}
+}
+async function renameStudentGroup(id,oldName){
+ const name=prompt('نام جدید پایه یا کلاس را وارد کنید:',oldName);if(!name||!name.trim())return;
+ try{const res=await fetch(`${API_BASE}/admin/student-groups/${id}`,{method:'PUT',headers:authHeaders(),body:JSON.stringify({name:name.trim()})});const data=await res.json();if(!data.ok){alert(data.error||'ویرایش انجام نشد');return;}loadStudentGroups();}
+ catch(e){alert('خطای شبکه');}
+}
+async function openStudentGroup(id,name){
+ activeStudentGroupId=id;document.getElementById('studentGroupModalTitle').innerText='دانش‌آموزان '+name;
+ document.getElementById('studentNamesInput').value='';document.getElementById('groupStudentsResult').innerHTML='';
+ document.getElementById('studentGroupModal').classList.add('show');
+ try{const res=await fetch(`${API_BASE}/admin/student-groups/${id}/students`,{headers:authHeaders()});const data=await res.json();if(!data.ok)throw new Error(data.error||'خطا');
+  let html=`<h4 style="color:#58a6ff;margin:12px 0">فهرست ثبت‌شده (${data.students.length})</h4>`;
+  if(!data.students.length)html+='<p style="color:#8b949e">هنوز دانش‌آموزی ثبت نشده است.</p>';
+  else html+=`<div style="max-height:230px;overflow:auto">${data.students.map(x=>`<div class="student-pass-row"><span>${esc(x.name)} <small style="color:#8b949e" dir="ltr">${esc(x.student_code)}</small></span><button class="small-btn" onclick="showStudentAccountPassword(${Number(x.id)})">👁️ رمز</button></div>`).join('')}</div>`;
+  document.getElementById('groupStudentsResult').innerHTML=html;
+ }catch(e){document.getElementById('groupStudentsResult').innerHTML=`<p style="color:#f85149">${esc(e.message)}</p>`;}
+}
+async function showStudentAccountPassword(id){
+ const adminPassword=prompt('برای مشاهده رمز اولیه یا فعلی دانش‌آموز، رمز مدیر را وارد کنید:');if(!adminPassword)return;
+ try{const res=await fetch(`${API_BASE}/admin/student-accounts/${id}/password`,{method:'POST',headers:authHeaders(),body:JSON.stringify({adminPassword})});const data=await res.json();if(!data.ok){alert(data.error||'امکان نمایش رمز وجود ندارد');return;}alert('رمز دانش‌آموز: '+data.password);}
+ catch(e){alert('خطای شبکه');}
+}
+async function saveGroupStudents(){
+ const input=document.getElementById('studentNamesInput');const button=document.getElementById('saveStudentNamesButton');
+ const names=input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!names.length){alert('نام دانش‌آموزان را وارد کنید.');return;}
+ button.disabled=true;button.textContent='در حال ثبت دانش‌آموزان...';
+ try{const res=await fetch(`${API_BASE}/admin/student-groups/${activeStudentGroupId}/students`,{method:'POST',headers:authHeaders(),body:JSON.stringify({names})});const data=await res.json();
+  if(!data.ok){alert(data.error||'ثبت انجام نشد');return;}
+  lastStudentCredentials=data.created||[];
+  const rows=lastStudentCredentials.map(x=>`<tr><td>${esc(x.name)}</td><td dir="ltr">${esc(x.student_code)}</td><td dir="ltr">${esc(x.tempPassword)}</td></tr>`).join('');
+  document.getElementById('groupStudentsResult').innerHTML=`<p style="color:#3fb950;font-weight:bold">${data.count} دانش‌آموز ثبت شدند. این مشخصات ورود را ذخیره و در اختیار دانش‌آموزان قرار دهید.</p><div style="overflow:auto;max-height:300px"><table><tr><th>نام</th><th>کد ورود</th><th>رمز اولیه</th></tr>${rows}</table></div><button class="primary" onclick="copyStudentCredentials()" style="margin-top:10px">📋 کپی همه کدها و رمزها</button>`;
+  input.value='';loadStudentGroups();
+ }catch(e){alert('خطای شبکه');}
+ finally{button.disabled=false;button.textContent='ذخیره دانش‌آموزان';}
+}
+async function copyStudentCredentials(){
+ const text=lastStudentCredentials.map(x=>`${x.name} | ${x.student_code} | ${x.tempPassword}`).join('\n');
+ try{await navigator.clipboard.writeText(text);alert('اطلاعات ورود کپی شد.');}catch{alert(text);}
+}
+
 async function loadTeachers(){
  const box=document.getElementById('teachersList');box.textContent='در حال بارگذاری...';
  try{

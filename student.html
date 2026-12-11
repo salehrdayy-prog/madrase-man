@@ -45,6 +45,11 @@
         </div>
 
         <div class="admin-box">
+            <h3>📚 کلاس‌ها و درس‌های من</h3>
+            <div id="studentClassesList" style="color:#8b949e">در حال بارگذاری...</div>
+        </div>
+
+        <div class="admin-box">
             <h3>📊 آمار من</h3>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
                 <div class="stat-card"><div class="num" id="avgGrade">—</div><div class="label">معدل</div></div>
@@ -80,14 +85,26 @@
         let currentUser = JSON.parse(currentUserStr);
         if (currentUser.role !== 'student') { window.location.href = 'index.html'; throw new Error('Not student'); }
 
+        function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
         function authHeaders() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }; }
 
         window.onload = function() {
             document.getElementById('welcomeMsg').innerText = `👋 خوش آمدید، ${currentUser.name}`;
-            document.getElementById('classNameMsg').innerText = `📚 کلاس: ${currentUser.className || '—'}`;
+            document.getElementById('classNameMsg').innerText = `🏫 مدرسه: ${currentUser.schoolName || '—'} • پایه: ${currentUser.groupName || '—'}`;
+            loadStudentClasses();
             loadGrades();
             loadAttendance();
         };
+
+        async function loadStudentClasses() {
+            const box=document.getElementById('studentClassesList');
+            try {
+                const res=await fetch(API_BASE+'/student/classes',{headers:authHeaders()});const data=await res.json();
+                if(!data.ok){box.innerHTML=`<p style="color:#f85149">${data.error}</p>`;return;}
+                if(!data.classes.length){box.innerHTML='<p>هنوز کلاسی به حساب شما متصل نشده است.</p>';return;}
+                box.innerHTML=data.classes.map(c=>`<div style="padding:10px;border:1px solid #30363d;border-radius:8px;margin-bottom:8px"><b style="color:#3fb950">${escapeHtml(c.subject||c.name)}</b><div style="font-size:12px;color:#8b949e;margin-top:4px">کلاس: ${escapeHtml(c.name)} • معلم: ${escapeHtml(c.teacher_name||'—')}</div></div>`).join('');
+            } catch(e){box.innerHTML='<p style="color:#f85149">خطای دریافت کلاس‌ها</p>';}
+        }
 
         async function loadGrades() {
             const container = document.getElementById('gradesList');
@@ -102,10 +119,10 @@
                 document.getElementById('avgGrade').innerText = (total / data.grades.length).toFixed(2);
                 document.getElementById('gradeCount').innerText = data.grades.length;
 
-                let html = '<table><tr><th>نمره</th><th>وضعیت</th><th>تاریخ</th></tr>';
+                let html = '<table><tr><th>درس</th><th>نمره</th><th>وضعیت</th><th>تاریخ</th></tr>';
                 data.grades.forEach(g => {
                     const status = parseFloat(g.grade) >= 10 ? '✅ قبول' : '❌ مردود';
-                    html += `<tr><td style="font-weight:bold; color:#58a6ff;">${g.grade}</td><td>${status}</td><td style="font-size:11px; color:#8b949e;">${g.date}</td></tr>`;
+                    html += `<tr><td>${escapeHtml(g.subject||g.class_name||'—')}</td><td style="font-weight:bold; color:#58a6ff;">${g.grade}</td><td>${status}</td><td style="font-size:11px; color:#8b949e;">${g.date}</td></tr>`;
                 });
                 html += '</table>';
                 container.innerHTML = html;
