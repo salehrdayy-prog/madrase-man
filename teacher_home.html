@@ -22,7 +22,7 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
 .form-row>div{flex:1;min-width:120px}.form-row label{display:block;color:#8b949e;font-size:12px;margin-bottom:5px}
 .class-card{background:#0d1117;padding:15px;border-radius:10px;border:1px solid #30363d;margin-bottom:10px}
 .class-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.class-name{color:#3fb950;font-weight:bold;font-size:15px}.class-meta{color:#8b949e;font-size:12px;margin-top:3px}
+.class-name{color:#3fb950;font-weight:bold;font-size:15px}.class-meta{color:#8b949e;font-size:12px;margin-top:3px}.class-subject{display:block;color:#d29922;font-size:13px;font-weight:800;margin-top:5px}
 .class-actions{display:flex;gap:6px;flex-wrap:wrap}
 .class-actions button{padding:8px 12px;border-radius:6px;border:0;cursor:pointer;font-family:inherit;font-size:12px;color:white;font-weight:bold}
 .btn-view{background:#1f6feb}.btn-grades{background:#d29922}.btn-attendance{background:#8957e5}.btn-delete{background:#da3633}
@@ -175,6 +175,7 @@ if(currentUser.role!=='teacher'){
 
 let activeClassId=null;
 let latestTempPassword='';
+let creatingStudents=false;
 let teacherClasses=[];
 let selectedReportPeriod='';
 
@@ -235,7 +236,8 @@ async function loadClasses(){
     <div class="class-header">
      <div>
       <div class="class-name">📚 ${esc(c.name)}</div>
-      <div class="class-meta">${c.subject?esc(c.subject)+' • ':''} ${Number(c.student_count)||0} دانش‌آموز</div>
+      ${c.subject?`<div class="class-subject">📘 درس: ${esc(c.subject)}</div>`:''}
+      <div class="class-meta">${Number(c.student_count)||0} دانش‌آموز</div>
      </div>
      <div class="class-actions">
       <button class="btn-view" onclick="openClassModal(${Number(c.id)},'${esc(c.name).replace(/'/g,"&#39;")}')">👥 مدیریت</button>
@@ -360,7 +362,7 @@ async function loadStudentsInModal(){
    <div style="margin-bottom:15px;border-bottom:1px solid #30363d;padding-bottom:15px">
     <h4 style="color:#d29922;margin-bottom:10px">➕ افزودن دانش‌آموز</h4>
     <textarea id="newStudentNames" placeholder="هر خط، یک نام" style="min-height:80px;margin-bottom:8px"></textarea>
-    <button class="primary" onclick="createStudents()">افزودن</button>
+    <button type="button" id="createStudentsButton" class="primary" onclick="createStudents()">افزودن</button>
    </div>
    <h4 style="color:#58a6ff;margin-bottom:10px">👨‍🎓 لیست دانش‌آموزان (${data.students.length})</h4>
   `;
@@ -418,10 +420,23 @@ async function showStudentPassword(id){
 }
 
 async function createStudents(){
- const textarea=document.getElementById('newStudentNames');
- const names=textarea.value.split('\n').map(x=>x.trim()).filter(Boolean);
+ if(creatingStudents)return;
 
- if(!names.length)return;
+ const textarea=document.getElementById('newStudentNames');
+ const button=document.getElementById('createStudentsButton');
+ if(!textarea||!button)return;
+
+ const names=textarea.value.split('\n').map(x=>x.trim()).filter(Boolean);
+ if(!names.length){
+  alert('لطفاً حداقل نام یک دانش‌آموز را وارد کنید.');
+  return;
+ }
+
+ creatingStudents=true;
+ button.disabled=true;
+ button.textContent='در حال اضافه کردن دانش‌آموزان…';
+ button.style.opacity='.7';
+ button.style.cursor='wait';
 
  try{
   const res=await fetch(`${API_BASE}/teacher/classes/${activeClassId}/students`,{
@@ -433,17 +448,26 @@ async function createStudents(){
   const data=await res.json();
 
   if(data.ok){
-   latestTempPassword=data.created.map(s=>`${s.name}: ${s.tempPassword}`).join('\n');
+   latestTempPassword=(data.created||[]).map(s=>`${s.name}: ${s.tempPassword}`).join('\n');
    document.getElementById('tempPassDisplay').textContent=latestTempPassword;
    document.getElementById('passModal').classList.add('show');
    textarea.value='';
    await loadStudentsInModal();
    loadClasses();
   }else{
-   alert('❌ '+data.error);
+   alert('❌ '+(data.error||'افزودن دانش‌آموزان انجام نشد.'));
   }
  }catch(e){
-  alert('❌ خطای شبکه');
+  alert('❌ خطای شبکه؛ لطفاً اتصال اینترنت را بررسی و دوباره تلاش کنید.');
+ }finally{
+  creatingStudents=false;
+  const currentButton=document.getElementById('createStudentsButton');
+  if(currentButton){
+   currentButton.disabled=false;
+   currentButton.textContent='افزودن';
+   currentButton.style.opacity='1';
+   currentButton.style.cursor='pointer';
+  }
  }
 }
 
