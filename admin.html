@@ -42,6 +42,14 @@ th{color:#d29922;background:#0d1117}
 .class-body{padding:10px;display:none;border-top:1px solid #30363d}.class-body.show{display:block}
 .student-pass-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid #30363d}
 .small-btn{background:#d29922;color:#111;border:0;border-radius:6px;padding:5px 9px;cursor:pointer;font-family:inherit;font-size:11px}
+
+.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.menu-card{background:linear-gradient(145deg,#1c2633,#111820);border:1px solid #303d4b;border-radius:14px;padding:20px 14px;min-height:132px;color:#c9d1d9;display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:right;cursor:pointer;font-family:inherit}
+.menu-card:active{transform:scale(.99)}.menu-card span{font-size:27px}.menu-card strong{font-size:15px;color:#58a6ff}.menu-card small{font-size:11px;color:#8b949e;line-height:1.8}
+.admin-section{animation:fadeIn .18s ease}.back-btn{background:#30363d;color:#c9d1d9;border:1px solid #484f58;border-radius:8px;padding:10px 15px;margin-bottom:14px;cursor:pointer;font-family:inherit}
+@keyframes fadeIn{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(max-width:480px){.menu-grid{grid-template-columns:1fr 1fr}.menu-card{padding:15px 11px;min-height:125px}.menu-card strong{font-size:13px}}
+
 @media(max-width:480px){.info-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -51,6 +59,17 @@ th{color:#d29922;background:#0d1117}
   <div class="admin-box" style="background:linear-gradient(135deg,rgba(31,111,235,.15),rgba(0,0,0,.3));border-color:#1f6feb">
     <h3 id="welcomeMsg">👋 خوش آمدید</h3><p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
   </div>
+  <div class="admin-box" id="adminHome">
+    <h3 style="color:#58a6ff">بخش موردنظر را انتخاب کنید</h3>
+    <div class="menu-grid">
+      <button class="menu-card" onclick="showAdminSection('studentsSection')"><span>🎓</span><strong>افزودن دانش‌آموزان</strong><small>بانک دانش‌آموزان و مدیریت پایه‌ها</small></button>
+      <button class="menu-card" onclick="showAdminSection('teachersSection')"><span>👨‍🏫</span><strong>افزودن معلمان</strong><small>ساخت حساب و مدیریت معلمان</small></button>
+      <button class="menu-card" onclick="openDailyAssistant()"><span>🤖</span><strong>دستیار روزانه</strong><small>میزکار و امکانات دستیار در سامانه</small></button>
+      <button class="menu-card" onclick="showAdminSection('reportsSection')"><span>📊</span><strong>گزارش‌ها</strong><small>گزارش‌های مدیریتی مدرسه</small></button>
+    </div>
+  </div>
+  <section id="studentsSection" class="admin-section" hidden>
+    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
   <div class="admin-box" id="studentBankBox">
     <h3>🎓 بانک دانش‌آموزان مدرسه</h3>
     <p style="color:#8b949e;font-size:12px;line-height:1.9;margin-bottom:12px">هر پایه یا کلاس را یک‌بار بسازید و فهرست دانش‌آموزان را وارد کنید. معلم‌ها هنگام ساخت کلاس درسی، همین فهرست را انتخاب می‌کنند؛ برای هر درس حساب و رمز تازه ساخته نمی‌شود.</p>
@@ -58,6 +77,9 @@ th{color:#d29922;background:#0d1117}
     <button class="primary" onclick="createStudentGroup()" style="margin-top:10px">➕ افزودن پایه تحصیلی</button>
     <div id="studentGroupsList" style="margin-top:14px">در حال بارگذاری پایه‌ها...</div>
   </div>
+  </section>
+  <section id="teachersSection" class="admin-section" hidden>
+    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
   <div class="admin-box">
     <h3>➕ ساخت معلم جدید</h3>
     <div class="form-row">
@@ -68,6 +90,11 @@ th{color:#d29922;background:#0d1117}
     <button class="primary" onclick="createTeacher()" style="margin-top:12px">👨‍🏫 ساخت معلم</button>
   </div>
   <div class="admin-box"><h3>📋 لیست معلم‌ها</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div>
+  </section>
+  <section id="reportsSection" class="admin-section" hidden>
+    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
+    <div class="admin-box"><h3>📊 گزارش‌های مدیریتی</h3><p style="color:#8b949e;line-height:1.9">گزارش خلاصه فعالیت روزانه مدرسه در دستیار روزانه قرار دارد. برای مشاهده آن وارد بخش دستیار روزانه شوید.</p><button class="primary" onclick="openDailyAssistant()">رفتن به دستیار روزانه</button></div>
+  </section>
 </div>
 
 <div class="modal-overlay" id="studentGroupModal">
@@ -103,8 +130,7 @@ function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;
 window.onload=()=>{
  document.getElementById('welcomeMsg').innerText=`👋 خوش آمدید، ${currentUser.username}`;
  document.getElementById('schoolNameMsg').innerText=`🏫 مدرسه: ${currentUser.schoolName||'—'}`;
- loadTeachers();
- loadStudentGroups();
+ showAdminHome();
 };
 async function loadStudentGroups(){
  const box=document.getElementById('studentGroupsList');box.textContent='در حال بارگذاری...';
@@ -273,6 +299,17 @@ async function viewTeacherDetails(id){
   document.getElementById('detailsContent').innerHTML=html;
  }catch(e){document.getElementById('detailsContent').innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;}
 }
+function showAdminHome(){
+ document.getElementById('adminHome').hidden=false;
+ document.querySelectorAll('.admin-section').forEach(section=>section.hidden=true);
+}
+function showAdminSection(id){
+ document.getElementById('adminHome').hidden=true;
+ document.querySelectorAll('.admin-section').forEach(section=>section.hidden=section.id!==id);
+ if(id==='studentsSection')loadStudentGroups();
+ if(id==='teachersSection')loadTeachers();
+}
+function openDailyAssistant(){location.href='daily-assistant.html';}
 function logout(){localStorage.clear();location.href='index.html';}
 </script>
 </body>
