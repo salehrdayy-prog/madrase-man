@@ -108,7 +108,7 @@ th{color:#d29922;background:#0d1117}
       <button class="menu-card" onclick="showAdminSection('studentsSection')"><span>🎓</span><strong>افزودن دانش‌آموزان</strong><small>بانک دانش‌آموزان و مدیریت پایه‌ها</small></button>
       <button class="menu-card" onclick="showAdminSection('teachersSection')"><span>👨‍🏫</span><strong>افزودن معلمان</strong><small>ساخت حساب و مدیریت معلمان</small></button>
       <button class="menu-card" onclick="openDailyAssistant()"><span>🤖</span><strong>دستیار روزانه</strong><small>میزکار و امکانات دستیار در سامانه</small></button>
-      <button class="menu-card" onclick="showAdminSection('reportsSection')"><span>📊</span><strong>گزارش‌ها</strong><small>گزارش‌های مدیریتی مدرسه</small></button>
+      <button class="menu-card" onclick="openTeachersList()"><span>📋</span><strong>لیست معلمان</strong><small>مشاهده و مدیریت فهرست معلمان مدرسه</small></button>
     </div>
   </div>
   <section id="studentsSection" class="admin-section" hidden>
@@ -179,9 +179,9 @@ th{color:#d29922;background:#0d1117}
       <section class="daily-subview" id="dailyView-calendar" hidden>
         <div class="daily-box">
           <div class="daily-actions">
-            <button class="daily-btn" onclick="dailyLoadCalendar('week')">هفته گذشته</button>
-            <button class="daily-btn" onclick="dailyLoadCalendar('month')">ماه گذشته</button>
-            <button class="daily-btn daily-back" onclick="dailyLoadCalendar('all')">همه رویدادها</button>
+            <button class="daily-btn" onclick="dailyLoadCalendar('week')">۷ روز آینده</button>
+            <button class="daily-btn" onclick="dailyLoadCalendar('month')">۳۰ روز آینده</button>
+            <button class="daily-btn daily-back" onclick="dailyLoadCalendar('all')">همه مناسبت‌های آینده</button>
           </div>
           <div id="dailyCalendar" class="daily-muted">برای دریافت رویدادها، یکی از بازه‌ها را انتخاب کنید.</div>
         </div>
@@ -189,8 +189,8 @@ th{color:#d29922;background:#0d1117}
 
       <section class="daily-subview" id="dailyView-schedule" hidden>
         <div class="daily-box">
-          <label class="daily-field" for="dailyScheduleClass">کلاس (در صورت نیاز)</label>
-          <input id="dailyScheduleClass" type="text" placeholder="شناسه عددی کلاس را وارد کنید (اختیاری)">
+          <label class="daily-field" for="dailyScheduleWeekday">فیلتر روز هفته (اختیاری)</label>
+          <select id="dailyScheduleWeekday"><option value="">همه روزها</option><option value="0">یکشنبه</option><option value="1">دوشنبه</option><option value="2">سه‌شنبه</option><option value="3">چهارشنبه</option><option value="4">پنجشنبه</option><option value="5">جمعه</option><option value="6">شنبه</option></select>
           <button class="daily-btn" onclick="dailyLoadSchedule()">نمایش برنامه کلاسی</button>
           <div id="dailySchedule" class="daily-muted">برای مشاهده برنامه، دکمه بالا را بزنید.</div>
         </div>
@@ -254,7 +254,7 @@ th{color:#d29922;background:#0d1117}
         <div class="daily-box">
           <h4>راهنمای دستیار روزانه</h4>
           <div class="daily-item"><strong>میزکار:</strong> خلاصه وظایف، فعالیت‌ها و اعلان‌های امروز را نشان می‌دهد.</div>
-          <div class="daily-item"><strong>تقویم مدرسه:</strong> رویدادها و مناسبت‌ها را بر اساس بازه انتخابی نمایش می‌دهد.</div>
+          <div class="daily-item"><strong>تقویم مدرسه:</strong> مناسبت‌های امروز و آینده را نمایش می‌دهد و رویدادهای گذشته را پنهان می‌کند.</div>
           <div class="daily-item"><strong>برنامه کلاسی:</strong> برنامه ثبت‌شده کلاس‌ها را نمایش می‌دهد.</div>
           <div class="daily-item"><strong>وظایف:</strong> امکان ثبت وظیفه، تکمیل یا لغو وظایف را فراهم می‌کند.</div>
           <div class="daily-item"><strong>گزارش‌ها:</strong> گزارش‌های دوره‌ای و در صورت دسترسی، عملکرد معلمان را نشان می‌دهد.</div>
@@ -481,6 +481,7 @@ function showAdminSection(id){
  if(id==='dailyAssistantSection')loadDailyAssistant();
 }
 function openDailyAssistant(){showAdminSection('dailyAssistantSection');}
+function openTeachersList(){showAdminSection('teachersSection');const list=document.getElementById('teachersList');if(list)list.scrollIntoView({behavior:'smooth',block:'start'});}
 
 // Daily Assistant: embedded in the admin panel; uses the existing authenticated API.
 const DAILY_ASSISTANT_API=API_BASE+'/daily-assistant';
@@ -564,7 +565,7 @@ async function dailyOpenView(name){
  document.getElementById('dailyViewTitle').textContent=dailyViewTitles[name]||'دستیار روزانه';
  try{
   if(name==='workspace')await Promise.all([dailyLoadDashboard(),dailyLoadActivity(),currentUser.role==='admin'?dailyLoadSchoolSummary():Promise.resolve()]);
-  if(name==='calendar')await dailyLoadCalendar('week');
+  if(name==='calendar')await dailyLoadCalendar('all');
   if(name==='schedule')await dailyLoadSchedule();
   if(name==='tasks')await Promise.all([dailyLoadTasks(),dailyLoadDashboard()]);
   if(name==='reports')await dailyLoadReports();
@@ -573,47 +574,48 @@ async function dailyOpenView(name){
   if(name==='bale')await dailyCheckBaleStatus();
  }catch(e){console.error('Daily assistant view error:',e);}
 }
-function dailyRenderNode(value,label='',depth=0){
- if(value==null)return '';
+function dailyRenderNode(value,label=''){
+ if(value===null||value===undefined)return '';
  if(Array.isArray(value)){
-  if(!value.length)return '<div class="daily-empty">موردی ثبت نشده است.</div>';
-  return value.map(item=>dailyRenderNode(item,'',depth+1)).join('');
+  if(!value.length)return '<div class="daily-empty">موردی برای نمایش ثبت نشده است.</div>';
+  return value.map(item=>dailyRenderNode(item)).join('');
  }
  if(typeof value==='object'){
-  const title=value.title||value.name||value.class_name||value.teacher_name||value.subject||value.description||label;
-  const ignored=['id','title','name','class_name','teacher_name','subject','description'];
-  const children=Object.entries(value).filter(([key])=>!ignored.includes(key));
-  const scalar=children.filter(([,v])=>v===null||['string','number','boolean'].includes(typeof v));
-  const nested=children.filter(([,v])=>v&&typeof v==='object');
+  const title=value.title||value.name||value.class_name||value.teacher_name||value.subject||label;
+  const ignored=new Set(['id','title','name','class_name','teacher_name','subject']);
+  const scalar=[],nested=[];
+  for(const [key,item] of Object.entries(value)){
+   if(ignored.has(key)||item===undefined)continue;
+   if(item!==null && typeof item==='object')nested.push([key,item]);else scalar.push([key,item]);
+  }
   return '<div class="daily-item">'+(title?'<div class="daily-item-title">'+dailyEsc(title)+'</div>':'')+
-   scalar.map(([key,v])=>'<div class="daily-muted">'+dailyEsc(key)+': '+dailyEsc(typeof v==='boolean'?(v?'بله':'خیر'):v??'—')+'</div>').join('')+
-   nested.map(([key,v])=>'<div class="daily-box" style="margin:8px 0;padding:10px"><strong>'+dailyEsc(key)+'</strong>'+dailyRenderNode(v,'',depth+1)+'</div>').join('')+'</div>';
+   scalar.map(([key,item])=>'<div class="daily-muted">'+dailyEsc(key)+': '+dailyEsc(item===null?'—':typeof item==='boolean'?(item?'بله':'خیر'):item)+'</div>').join('')+
+   nested.map(([key,item])=>'<div class="daily-box" style="margin:8px 0;padding:10px"><strong>'+dailyEsc(key)+'</strong>'+dailyRenderNode(item)+'</div>').join('')+'</div>';
  }
  return '<div class="daily-item">'+(label?'<span class="daily-muted">'+dailyEsc(label)+': </span>':'')+dailyEsc(value)+'</div>';
 }
 function dailyRenderData(target,data){
  const el=document.getElementById(target);if(!el)return;
- if(data==null){el.innerHTML='<div class="daily-empty">اطلاعاتی برای نمایش وجود ندارد.</div>';return;}
+ if(data===null||data===undefined){el.innerHTML='<div class="daily-empty">اطلاعاتی برای نمایش وجود ندارد.</div>';return;}
  el.innerHTML=dailyRenderNode(data);
 }
-async function dailyLoadCalendar(range='week'){
- const el=document.getElementById('dailyCalendar');el.textContent='در حال دریافت تقویم...';
+async function dailyLoadCalendar(range='all'){
+ const el=document.getElementById('dailyCalendar');el.textContent='در حال دریافت مناسبت‌های امروز و آینده...';
  try{
-  let query='';
-  if(range!=='all'){
-   const end=new Date();const start=new Date();
-   start.setDate(start.getDate()-(range==='month'?30:7));
-   const to=end.getFullYear()+'-'+String(end.getMonth()+1).padStart(2,'0')+'-'+String(end.getDate()).padStart(2,'0');
-   const from=start.getFullYear()+'-'+String(start.getMonth()+1).padStart(2,'0')+'-'+String(start.getDate()).padStart(2,'0');
-   query='?from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to);
-  }
-  const data=await dailyApi('/calendar'+query);
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const part=k=>parts.find(x=>x.type===k)?.value||'00';
+  const today=new Date(part('year')+'-'+part('month')+'-'+part('day')+'T12:00:00');
+  const to=new Date(today);
+  if(range==='week')to.setDate(to.getDate()+6);
+  else if(range==='month')to.setDate(to.getDate()+29);
+  else to.setFullYear(2099,11,31);
+  const fmt=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const data=await dailyApi('/calendar?from='+encodeURIComponent(fmt(today))+'&to='+encodeURIComponent(fmt(to)));
   const items=dailyAsArray(data);
-  const el=document.getElementById('dailyCalendar');
-  if(!items.length){el.innerHTML='<div class="daily-empty">در این بازه مناسبتی ثبت نشده است.</div>';return;}
+  if(!items.length){el.innerHTML='<div class="daily-empty">از امروز به بعد مناسبتی ثبت نشده است.</div>';return;}
   el.innerHTML=items.map(event=>{
-   const rawDate=event.starts_at||event.start_date||event.date||event.startsAt||'';
-   const date=String(rawDate).slice(0,10);
+   const raw=event.starts_at||event.start_date||event.date||event.startsAt||'';
+   const date=String(raw).slice(0,10);
    const title=event.title||event.name||event.event_title||'مناسبت مدرسه';
    return '<div class="daily-item"><div class="daily-muted">'+dailyEsc(date||'تاریخ ثبت نشده')+'</div><div class="daily-item-title">'+dailyEsc(title)+'</div></div>';
   }).join('');
@@ -621,7 +623,7 @@ async function dailyLoadCalendar(range='week'){
 }
 async function dailyLoadSchedule(){
  const el=document.getElementById('dailySchedule');el.textContent='در حال دریافت برنامه کلاسی...';
- try{const classId=document.getElementById('dailyScheduleClass').value.trim();if(classId&&!/^\d+$/.test(classId))throw new Error('شناسه کلاس باید عددی باشد.');const data=await dailyApi('/schedule'+(classId?'?classId='+encodeURIComponent(classId):''));dailyRenderData('dailySchedule',data);}
+ try{const weekday=document.getElementById('dailyScheduleWeekday').value;const data=await dailyApi('/schedule'+(weekday!==''?'?weekday='+encodeURIComponent(weekday):''));dailyRenderData('dailySchedule',data);}
  catch(e){dailyShowError('dailySchedule',e);}
 }
 async function dailyLoadReports(){
@@ -638,7 +640,7 @@ async function dailyLoadTeacherPerformance(){
 let dailyAttendanceReminderData={};
 async function dailyLoadAttendanceReminders(){
  const el=document.getElementById('dailyAttendanceReminders');
- if(currentUser.role!=='teacher'){document.getElementById('dailyAttendanceReminderBox').hidden=true;el.textContent='یادآوری حضور و غیاب در نسخه فعلی برای حساب معلم فعال است.';return;}
+ if(currentUser.role!=='teacher'){document.getElementById('dailyAttendanceReminderBox').hidden=true;return;}
  try{
   dailyAttendanceReminderData=await dailyApi('/attendance-reminders')||{};
   const enabled=!!(dailyAttendanceReminderData.enabled??dailyAttendanceReminderData.reminder_enabled);
@@ -647,7 +649,7 @@ async function dailyLoadAttendanceReminders(){
  }catch(e){dailyShowError('dailyAttendanceReminders',e);}
 }
 async function dailySaveAttendanceReminders(){
- const body={...dailyAttendanceReminderData,enabled:document.getElementById('dailyAttendanceReminderEnabled').checked,reminderTime:document.getElementById('dailyAttendanceReminderTime').value};
+ const body={enabled:document.getElementById('dailyAttendanceReminderEnabled').checked,reminderTime:document.getElementById('dailyAttendanceReminderTime').value,weekdays:Array.isArray(dailyAttendanceReminderData.weekdays)?dailyAttendanceReminderData.weekdays:[6,0,1,2,3]};
  try{dailyAttendanceReminderData=await dailyApi('/attendance-reminders',{method:'PUT',body:JSON.stringify(body)})||body;alert('تنظیمات یادآوری ذخیره شد.');}
  catch(e){alert(e.message);}
 }
@@ -661,7 +663,12 @@ async function dailySendBroadcast(){
 }
 async function dailyCheckBaleStatus(){
  const el=document.getElementById('dailyBaleStatus');if(!el)return;
- el.textContent='در نسخه فعلی بک‌اند، ساخت کد اتصال فعال است؛ اما مسیر بررسی وضعیت اتصال در فایل سرور ذخیره‌شده وجود ندارد. برای اتصال، کد جدید بسازید و آن را در گفت‌وگوی خصوصی ربات بله ارسال کنید.';
+ el.textContent='در حال بررسی وضعیت اتصال...';
+ try{
+  const result=await dailyApi('/bale-link-status');
+  const linked=!!(result.linked??result.data?.bale_user_id);
+  el.textContent=linked?'✅ این حساب به بله متصل است.':'هنوز این حساب به ربات بله متصل نشده است.';
+ }catch(e){el.textContent='خطا در بررسی اتصال: '+e.message;}
 }
 let dailyLastBaleCode='';
 async function dailyCopyBaleCode(){try{await navigator.clipboard.writeText(dailyLastBaleCode);alert('کد کپی شد.');}catch(e){alert('کپی خودکار در دسترس نیست؛ کد را دستی کپی کنید.');}}

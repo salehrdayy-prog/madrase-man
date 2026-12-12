@@ -1,7 +1,8 @@
 """تمام پردازش پیام‌ها و منوهای ربات؛ پنل مالک و چالش روزانه عمداً وجود ندارند."""
 from __future__ import annotations
 import logging, re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import Any
 from database import db
 from services import bale, school_api, consume_link_code
@@ -9,9 +10,16 @@ from config import settings
 
 log = logging.getLogger(__name__)
 
+def school_today():
+    try:
+        return datetime.now(ZoneInfo(settings.timezone)).date()
+    except Exception:
+        return date.today()
+
 B = {
  "BUY":"🛒 خرید اشتراک", "RENEW":"🔄 تمدید اشتراک", "HELP":"📌 راهنمای خرید",
  "CANCEL":"❌ لغو عملیات", "CONNECT_ADMIN":"🔗 اتصال حساب مدیر", "CONNECT_TEACHER":"👨‍🏫 اتصال حساب معلم",
+ "BACK_DAILY":"↩️ بازگشت به دستیار روزانه",
  "FEEDBACK":"📨 ثبت گزارش، مشکل یا پیشنهاد", "SUGGEST":"💡 یه قابلیت هم تو پیشنهاد بده",
  "WORKSPACE":"🗂 میز کار", "TASKS":"📌 وظایف", "CALENDAR":"🗓 تقویم مدرسه",
  "SCHEDULE":"📚 برنامه کلاسی", "REPORTS":"📊 گزارش‌ها", "SETTINGS":"⚙️ تنظیمات و یادآوری‌ها",
@@ -30,12 +38,17 @@ def keyboard(rows: list[list[str]], persistent: bool = True) -> dict:
 
 MAIN = keyboard([[B['BUY'], B['RENEW']], [B['CONNECT_ADMIN']], [B['CONNECT_TEACHER']], [B['WORKSPACE']], [B['HELP']], [B['FEEDBACK'], B['SUGGEST']]])
 ROLE = keyboard([[B['ROLE_ADMIN']], [B['ROLE_TEACHER']], [B['BACK']]])
-DAILY = keyboard([[B['WORKSPACE'], B['TASKS']], [B['CALENDAR'], B['SCHEDULE']], [B['REPORTS'], B['ANNOUNCEMENTS']], [B['SETTINGS'], B['ACTIVITY']], [B['TEACHERS']], [B['BACK']]])
-TASK_MENU = keyboard([[B['ADD_TASK']], [B['BACK']]])
-CAL_MENU = keyboard([[B['ADD_EVENT']], [B['BACK']]])
-SETTINGS_MENU = keyboard([[B['MORNING'], B['REMINDER']], [B['EVENING'], B['ATTENDANCE']], [B['BACK']]])
+DAILY = keyboard([[B['WORKSPACE'], B['TASKS']], [B['CALENDAR'], B['SCHEDULE']], [B['REPORTS'], B['ANNOUNCEMENTS']], [B['SETTINGS'], B['LINK']], [B['HELP_DAILY']], [B['BACK']]])
+TASK_MENU = keyboard([[B['ADD_TASK']], [B['BACK_DAILY']]])
+CAL_MENU = keyboard([[B['ADD_EVENT']], [B['BACK_DAILY']]])
+CAL_READ_MENU = keyboard([[B['BACK_DAILY']]])
+SETTINGS_MENU = keyboard([[B['MORNING'], B['REMINDER']], [B['EVENING'], B['ATTENDANCE']], [B['BACK_DAILY']]])
+ADMIN_SETTINGS_MENU = keyboard([[B['MORNING'], B['REMINDER']], [B['EVENING']], [B['BACK_DAILY']]])
+ANNOUNCEMENTS_MENU = keyboard([[B['SEND_ANN']], [B['BACK_DAILY']]])
+ANNOUNCEMENTS_READ_MENU = keyboard([[B['BACK_DAILY']]])
+LINK_MENU = keyboard([[B['CONNECT_ADMIN']], [B['CONNECT_TEACHER']], [B['BACK_DAILY']]])
 FEEDBACK_MENU = keyboard([[B['FEEDBACK_BUG'], B['FEEDBACK_PROBLEM']], [B['FEEDBACK_SUGGESTION'], B['FEEDBACK_OTHER']], [B['BACK']]])
-TEACHER_MENU = keyboard([[B['TEACHER_ADD'], B['TEACHER_LIST']], [B['BACK']]])
+TEACHER_MENU = keyboard([[B['TEACHER_ADD'], B['TEACHER_LIST']], [B['BACK_DAILY']]])
 CANCEL_MENU = keyboard([[B['CANCEL']]])
 
 
@@ -45,7 +58,27 @@ def _fmt(value: Any) -> str:
     if isinstance(value, list): return "\n".join(f"• {_fmt(x)}" for x in value) or "موردی ثبت نشده است."
     return str(value)
 
+async def main_keyboard_for(user_id: str) -> dict:
+    """پس از خرید موفق یا اتصال حساب مدیر، گزینه خرید اولیه دوباره نمایش داده نشود."""
+    try:
+        linked_admin = await db.fetchrow(
+            "SELECT id FROM bale_account_links WHERE bale_user_id=$1 AND role='admin' LIMIT 1",
+            str(user_id)
+        )
+        purchased = await db.fetchrow(
+            "SELECT id FROM bale_payment_requests WHERE bale_user_id=$1 AND request_type='buy' AND status='approved' LIMIT 1",
+            str(user_id)
+        )
+        rows = [[B['RENEW']]] if linked_admin or purchased else [[B['BUY'], B['RENEW']]]
+        rows += [[B['CONNECT_ADMIN']], [B['CONNECT_TEACHER']], [B['WORKSPACE']], [B['HELP']], [B['FEEDBACK'], B['SUGGEST']]]
+        return keyboard(rows)
+    except Exception:
+        log.exception("Could not build personalized main keyboard")
+        return MAIN
+
 async def send(chat_id: str, text: str, markup: dict | None = None):
+    if markup is MAIN:
+        markup = await main_keyboard_for(chat_id)
     await bale.send(chat_id, text, markup)
 
 async def actor_for(uid: str, role: str | None = None):
@@ -70,7 +103,13 @@ async def daily_call(uid: str, role: str | None, method: str, path: str, *, para
         else:
             await send(uid, "ابتدا حساب مدیر یا معلم را از بخش اتصال حساب به ربات متصل کنید.", MAIN)
         return None
-    return await school_api.request(method, path, actor, params=params, body=body)
+    try:
+        return await school_api.request(method, path, actor, params=params, body=body)
+    except Exception as exc:
+        log.exception("Daily API request failed: %s %s", method, path)
+        message = str(exc).strip() or "خطای نامشخص در ارتباط با سامانه"
+        await send(uid, "⚠️ انجام این عملیات با خطا روبه‌رو شد:\n" + message[:500], DAILY)
+        return None
 
 async def show_daily_menu(chat: str):
     await send(chat, "🗂 دستیار روزانه مدرسه\nیکی از بخش‌های زیر را انتخاب کنید:", DAILY)
@@ -82,16 +121,53 @@ async def show_workspace(chat: str, role: str | None):
         await send(chat, "🗂 میزکار روزانه\n\n" + _fmt(data) + ("\n\n🧠 خلاصه هوشمند\n" + _fmt(summary) if summary is not None else ""), DAILY)
 
 async def show_tasks(chat: str, role: str | None):
-    data = await daily_call(chat, role, "GET", "/tasks", params={"date": date.today().isoformat()})
-    if data is not None: await send(chat, "📌 وظایف امروز\n\n" + _fmt(data), TASK_MENU)
+    data = await daily_call(chat, role, "GET", "/tasks", params={"date": school_today().isoformat()})
+    if data is None: return
+    rows = data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else []
+    if not rows:
+        text = "📌 برای امروز وظیفه‌ای ثبت نشده است."
+    else:
+        lines = ["📌 وظایف امروز"]
+        for item in rows:
+            task_id = item.get("id")
+            status = item.get("status", "pending")
+            lines.append(f"\n#{task_id} | {item.get('title','وظیفه')}\nوضعیت: {status} | سررسید: {item.get('due_date','—')}")
+            if task_id and status == "pending":
+                lines.append(f"تکمیل: /complete_task {task_id} | لغو: /cancel_task {task_id}")
+        text = "\n".join(lines)
+    await send(chat, text, TASK_MENU)
 
 async def show_calendar(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/calendar")
-    if data is not None: await send(chat, "🗓 تقویم مدرسه\n\n" + _fmt(data), CAL_MENU)
+    if data is None: return
+    rows = data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else []
+    if rows:
+        lines = ["🗓 مناسبت‌های امروز و آینده"]
+        for item in rows:
+            when = str(item.get("starts_at") or item.get("start_date") or item.get("date") or "")[:10]
+            lines.append(f"• {when or 'بدون تاریخ'} — {item.get('title','مناسبت مدرسه')}")
+        text = "\n".join(lines)
+    else:
+        text = "🗓 از امروز به بعد مناسبتی برای مدرسه ثبت نشده است."
+    actor, _ = await actor_for(chat, role or await db.get_active_role(chat))
+    await send(chat, text, CAL_MENU if actor and actor.get('role') == 'admin' else CAL_READ_MENU)
 
 async def show_schedule(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/schedule")
-    if data is not None: await send(chat, "📚 برنامه کلاسی\n\n" + _fmt(data), DAILY)
+    if data is None: return
+    rows = data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else []
+    weekdays = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"]
+    if not rows:
+        text = "📚 هنوز برنامه کلاسی ثبت نشده است."
+    else:
+        lines = ["📚 برنامه کلاسی مدرسه"]
+        for item in rows:
+            try: day = int(item.get("weekday", 0))
+            except (TypeError, ValueError): day = -1
+            day_name = weekdays[day] if 0 <= day < 7 else "روز نامشخص"
+            period = f"{str(item.get('starts_at',''))[:5]} تا {str(item.get('ends_at',''))[:5]}"
+            lines.append(f"\n• {day_name} | {item.get('class_name','کلاس')} | {item.get('title') or item.get('subject','درس')}\n  {period} | دبیر: {item.get('teacher_name','—')}")
+    await send(chat, "\n".join(lines), DAILY)
 
 async def show_reports(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/reports", params={"period":"monthly"})
@@ -99,13 +175,26 @@ async def show_reports(chat: str, role: str | None):
         extra = ""
         actor, _ = await actor_for(chat, role or await db.get_active_role(chat))
         if actor and actor['role'] == 'admin':
-            performance = await school_api.request('GET','/teacher-performance',actor,params={"period":"monthly"})
-            extra = "\n\n👨‍🏫 عملکرد معلمان\n" + _fmt(performance)
+            try:
+                performance = await school_api.request('GET','/teacher-performance',actor,params={"period":"monthly"})
+                extra = "\n\n👨‍🏫 عملکرد معلمان\n" + _fmt(performance)
+            except Exception as exc:
+                log.exception("Teacher performance report failed")
+                extra = "\n\n👨‍🏫 گزارش عملکرد معلمان فعلاً دریافت نشد: " + str(exc)[:250]
         await send(chat, "📊 گزارش ماهانه\nفرمان‌ها: /report_day ، /report_week ، /report_month ، /report_year\n\n" + _fmt(data) + extra, DAILY)
 
 async def show_announcements(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/notifications", params={"limit":20})
-    if data is not None: await send(chat, "📣 اعلان‌های مدرسه\n\n" + _fmt(data), DAILY)
+    if data is not None:
+        actor, _ = await actor_for(chat, role or await db.get_active_role(chat))
+        rows = data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else []
+        lines = ["📣 اعلان‌های مدرسه"]
+        for item in rows:
+            lines.append(f"\n#{item.get('id')} | {item.get('title','اعلان')}\n{item.get('message','')}")
+            if item.get('id') and not item.get('read_at'):
+                lines.append(f"خوانده‌شدن: /read_notification {item['id']}")
+        if not rows: lines.append("\nاعلان جدیدی وجود ندارد.")
+        await send(chat, "\n".join(lines), ANNOUNCEMENTS_MENU if actor and actor.get('role') == 'admin' else ANNOUNCEMENTS_READ_MENU)
 
 async def show_activity(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/activity", params={"limit":20})
@@ -113,7 +202,9 @@ async def show_activity(chat: str, role: str | None):
 
 async def show_settings(chat: str, role: str | None):
     data = await daily_call(chat, role, "GET", "/preferences")
-    if data is not None: await send(chat, "⚙️ تنظیمات فعلی یادآوری‌ها\n\n" + _fmt(data), SETTINGS_MENU)
+    if data is not None:
+        actor, _ = await actor_for(chat, role or await db.get_active_role(chat))
+        await send(chat, "⚙️ تنظیمات فعلی یادآوری‌ها\n\n" + _fmt(data), SETTINGS_MENU if actor and actor.get('role') == 'teacher' else ADMIN_SETTINGS_MENU)
 
 async def process_state(message: dict, state: str, data: dict) -> bool:
     uid, chat = str(message['from']['id']), str(message['chat']['id'])
@@ -194,11 +285,15 @@ async def process_state(message: dict, state: str, data: dict) -> bool:
         await db.set_state(uid, 'task_due', {**data,'description':'' if text=='-' else text})
         await send(chat, "تاریخ سررسید را به شکل YYYY-MM-DD وارد کنید یا - برای امروز:", CANCEL_MENU); return True
     if state == 'task_due':
-        due = date.today().isoformat() if text=='-' else text
-        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', due):
-            await send(chat, "فرمت تاریخ درست نیست؛ نمونه: 2026-12-05", CANCEL_MENU); return True
-        await daily_call(uid, data.get('role'), 'POST', '/tasks', body={'title':data['title'],'description':data.get('description',''),'dueDate':due})
-        await db.clear_state(uid); await send(chat, "✅ وظیفه ثبت شد.", DAILY); return True
+        due = school_today().isoformat() if text=='-' else text
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            await send(chat, "تاریخ معتبر نیست؛ نمونه: 2026-12-12", CANCEL_MENU); return True
+        result = await daily_call(uid, data.get('role'), 'POST', '/tasks', body={'title':data['title'],'description':data.get('description',''),'dueDate':due})
+        await db.clear_state(uid)
+        if result is not None: await send(chat, "✅ وظیفه ثبت شد.", DAILY)
+        return True
     if state == 'event_title':
         actor, _ = await actor_for(uid, await db.get_active_role(uid))
         if not actor or actor['role'] != 'admin':
@@ -206,20 +301,26 @@ async def process_state(message: dict, state: str, data: dict) -> bool:
         await db.set_state(uid,'event_date',{**data,'title':text})
         await send(chat,"تاریخ رویداد را به شکل YYYY-MM-DD وارد کنید:",CANCEL_MENU); return True
     if state == 'event_date':
-        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',text):
-            await send(chat,"فرمت تاریخ درست نیست؛ نمونه: 2026-12-05",CANCEL_MENU); return True
+        try:
+            event_day = date.fromisoformat(text)
+            if event_day < school_today(): raise ValueError("past date")
+        except ValueError:
+            await send(chat,"تاریخ باید معتبر و امروز یا آینده باشد؛ نمونه: 2026-12-12",CANCEL_MENU); return True
         await db.set_state(uid,'event_description',{**data,'date':text})
         await send(chat,"توضیحات رویداد را وارد کنید یا - بفرستید:",CANCEL_MENU); return True
     if state == 'event_description':
-        await daily_call(uid,data.get('role'),'POST','/calendar',body={'title':data['title'],'startsAt':data['date'] + 'T09:00:00+03:30','description':'' if text=='-' else text})
-        await db.clear_state(uid); await send(chat,"✅ رویداد ثبت شد.",DAILY); return True
+        result = await daily_call(uid,data.get('role'),'POST','/calendar',body={'title':data['title'],'startsAt':data['date'] + 'T09:00:00+03:30','description':'' if text=='-' else text})
+        await db.clear_state(uid)
+        if result is not None: await send(chat,"✅ رویداد ثبت شد.",DAILY)
+        return True
     if state == 'announcement':
         actor, _ = await actor_for(uid, await db.get_active_role(uid))
         if not actor or actor['role'] != 'admin':
             await send(chat, 'ارسال اعلام همگانی فقط برای مدیر مدرسه مجاز است.', DAILY); await db.clear_state(uid); return True
         await db.clear_state(uid)
-        await daily_call(uid,data.get('role'),'POST','/notifications/broadcast',body={'title':'اعلام مدرسه','message':text,'type':'announcement'})
-        await send(chat,"✅ اعلام مدرسه ثبت و برای مخاطبان مجاز ارسال شد.",DAILY); return True
+        result = await daily_call(uid,data.get('role'),'POST','/notifications/broadcast',body={'title':'اعلام مدرسه','message':text,'type':'announcement'})
+        if result is not None: await send(chat,"✅ اعلام مدرسه ثبت و برای مخاطبان مجاز ارسال شد.",DAILY)
+        return True
     return False
 
 async def create_payment(uid: str, chat: str, school_name: str, username: str, request_type: str, admin_id=None):
@@ -241,6 +342,8 @@ async def handle_message(message: dict):
     state, data = await db.get_state(uid)
     if text == B['CANCEL'] or text == '/cancel':
         await db.clear_state(uid); await send(chat,"عملیات لغو شد.",MAIN); return
+    if text == B['BACK_DAILY']:
+        await db.clear_state(uid); await show_daily_menu(chat); return
     if state and await process_state(message,state,data): return
     if re.fullmatch(r'\d{6}', text.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'))):
         handled, response = await consume_link_code(text,uid,chat)
@@ -248,9 +351,18 @@ async def handle_message(message: dict):
     if text in ['/start','/menu','منو']:
         await send(chat,"سلام! به ربات مدیریت مدرسه خوش آمدید.\nبرای اتصال حساب، خرید اشتراک یا استفاده از دستیار روزانه یکی از گزینه‌ها را انتخاب کنید.",MAIN); return
     if text == B['BUY'] or text == '/buy':
+        already = await db.fetchrow("SELECT id FROM bale_account_links WHERE bale_user_id=$1 AND role='admin' LIMIT 1", uid)
+        if not already:
+            already = await db.fetchrow("SELECT id FROM bale_payment_requests WHERE bale_user_id=$1 AND request_type='buy' AND status='approved' LIMIT 1", uid)
+        if already:
+            await send(chat, "این حساب قبلاً خرید مدرسه داشته است؛ برای ادامه از گزینه تمدید اشتراک استفاده کنید.", MAIN); return
         await db.set_state(uid,'buy_school_name',{}); await send(chat,"🏫 نام مدرسه را وارد کنید:",CANCEL_MENU); return
     if text == B['RENEW'] or text == '/renew':
         await db.set_state(uid,'renew_code',{}); await send(chat,"🔑 کد اشتراک مدرسه را وارد کنید:",CANCEL_MENU); return
+    if text == B['LINK']:
+        await send(chat, "🔗 برای اتصال بله، از پنل سایت وارد «دستیار روزانه ← اتصال بله» شوید، کد شش‌رقمی بسازید و سپس یکی از نقش‌های زیر را انتخاب کرده و کد را همین‌جا بفرستید.", LINK_MENU); return
+    if text == B['HELP_DAILY']:
+        await send(chat, "❔ راهنمای دستیار روزانه\n\n🖥 میزکار: خلاصه فعالیت‌ها و وظایف امروز\n🗓 تقویم: مناسبت‌های امروز و آینده\n📚 برنامه کلاسی: برنامه ثبت‌شده کلاس‌ها\n📝 وظایف: مشاهده، ثبت، تکمیل و لغو وظیفه\n📊 گزارش‌ها: گزارش روزانه، هفتگی، ماهانه و سالانه\n⚙️ تنظیمات: زمان اعلان‌ها و یادآوری حضور و غیاب\n📣 اعلام‌ها: مشاهده اعلان‌ها و برای مدیر ارسال اطلاعیه\n🔗 اتصال بله: راهنمای اتصال حساب سایت به ربات", DAILY); return
     if text == B['HELP']:
         await send(chat,"📌 راهنمای خرید و تمدید\n۱. خرید یا تمدید اشتراک را انتخاب کنید.\n۲. اطلاعات درخواستی را وارد کنید.\n۳. فاکتور برای شما ارسال می‌شود.\n۴. پس از پرداخت، تصویر یا فایل رسید را ارسال کنید.\n۵. نتیجه بررسی اطلاع‌رسانی می‌شود.\n\nمبلغ اشتراک سالانه: {:,} تومان".format(settings.subscription_price),MAIN); return
     if text in (B['CONNECT_ADMIN'],B['CONNECT_TEACHER']):
@@ -264,7 +376,7 @@ async def handle_message(message: dict):
     if text in (B['FEEDBACK_BUG'],B['FEEDBACK_PROBLEM'],B['FEEDBACK_SUGGESTION'],B['FEEDBACK_OTHER']):
         kind = {B['FEEDBACK_BUG']:'گزارش خطا',B['FEEDBACK_PROBLEM']:'گزارش مشکل',B['FEEDBACK_SUGGESTION']:'پیشنهاد قابلیت',B['FEEDBACK_OTHER']:'سایر موارد'}[text]
         await db.set_state(uid,'feedback',{'kind':kind}); await send(chat,"متن پیام خود را ارسال کنید:",CANCEL_MENU); return
-    if text in (B['WORKSPACE'],B['TASKS'],B['CALENDAR'],B['SCHEDULE'],B['REPORTS'],B['ANNOUNCEMENTS'],B['SETTINGS'],B['ACTIVITY'],B['TEACHERS'], '/daily'):
+    if text in (B['WORKSPACE'],B['TASKS'],B['CALENDAR'],B['SCHEDULE'],B['REPORTS'],B['ANNOUNCEMENTS'],B['SETTINGS'], '/daily'):
         if text == B['WORKSPACE'] or text == '/daily': await show_workspace(chat,None)
         elif text == B['TASKS']: await show_tasks(chat,None)
         elif text == B['CALENDAR']: await show_calendar(chat,None)
@@ -272,11 +384,6 @@ async def handle_message(message: dict):
         elif text == B['REPORTS']: await show_reports(chat,None)
         elif text == B['ANNOUNCEMENTS']: await show_announcements(chat,None)
         elif text == B['SETTINGS']: await show_settings(chat,None)
-        elif text == B['ACTIVITY']: await show_activity(chat,None)
-        elif text == B['TEACHERS']:
-            actor, _ = await actor_for(uid, await db.get_active_role(uid))
-            if not actor or actor['role'] != 'admin': await send(chat,'مدیریت معلمان فقط برای مدیر مدرسه فعال است.',DAILY)
-            else: await send(chat,'👨‍🏫 مدیریت معلمان',TEACHER_MENU)
         return
     if text == B['TEACHER_ADD']:
         actor, _ = await actor_for(uid, await db.get_active_role(uid))
@@ -292,6 +399,8 @@ async def handle_message(message: dict):
         actor, accounts = await actor_for(uid,role)
         if not actor: await send(chat,"این نقش به حساب بله شما متصل نیست.",MAIN); return
         await db.set_active_role(uid,role); await send(chat,f"نقش فعال روی {'مدیر' if role=='admin' else 'معلم'} تنظیم شد.",DAILY); return
+    if text == B['BACK_DAILY']:
+        await show_daily_menu(chat); return
     if text == B['BACK']:
         await send(chat,"منوی اصلی:",MAIN); return
     if text == B['ADD_TASK']:
@@ -316,7 +425,13 @@ async def handle_message(message: dict):
             current = bool(pref.get(key, True)) if isinstance(pref,dict) else True
             updated = await school_api.request('PATCH','/preferences',actor,body={key:not current})
             enabled = not current
-        await send(chat,f"تنظیم {text} {'روشن' if enabled else 'خاموش'} شد.\n\n{_fmt(updated)}",SETTINGS_MENU); return
+        menu = SETTINGS_MENU if actor['role'] == 'teacher' else ADMIN_SETTINGS_MENU
+        await send(chat,f"تنظیم {text} {'روشن' if enabled else 'خاموش'} شد.\n\n{_fmt(updated)}",menu); return
+    read_match = re.fullmatch(r'/read_notification\s+(\d+)', text)
+    if read_match:
+        result = await daily_call(uid, None, 'POST', f"/notifications/{read_match.group(1)}/read", body={})
+        if result is not None: await send(chat, "✅ اعلان به‌عنوان خوانده‌شده علامت خورد.", ANNOUNCEMENTS_READ_MENU)
+        return
     if text.startswith('/report_'):
         period = {'/report_day':'daily','/report_week':'weekly','/report_month':'monthly','/report_year':'yearly'}.get(text.split()[0])
         if period:
