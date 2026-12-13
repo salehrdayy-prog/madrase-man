@@ -53,46 +53,8 @@ th{color:#d29922;background:#0d1117}
 @media(max-width:480px){.info-grid{grid-template-columns:1fr}}
 
 /* Daily Assistant styles are scoped so they do not alter the existing admin panel. */
-#dailyAssistantSection{color:#c9d1d9}
-#dailyAssistantSection .daily-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-#dailyAssistantSection .daily-top h3{color:#d29922;font-size:19px;margin:0}
-#dailyAssistantSection .daily-btn{border:0;border-radius:8px;padding:10px 14px;cursor:pointer;font-family:inherit;background:#238636;color:white}
-#dailyAssistantSection .daily-back{background:#30363d}
-#dailyAssistantSection .daily-box{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:16px;margin:12px 0}
-#dailyAssistantSection .daily-box h4{margin:0 0 12px;color:#58a6ff;font-size:16px}
-#dailyAssistantSection input,#dailyAssistantSection textarea{width:100%;padding:11px;margin:5px 0 10px;border:1px solid #30363d;border-radius:8px;background:#0d1117;color:#c9d1d9;font-family:inherit}
-#dailyAssistantSection textarea{resize:vertical}
-#dailyAssistantSection .daily-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-#dailyAssistantSection .daily-stat{background:#0d1117;border:1px solid #30363d;border-radius:9px;padding:12px;min-height:70px}
-#dailyAssistantSection .daily-stat strong{display:block;color:#d29922;font-size:19px;margin-bottom:5px}
-#dailyAssistantSection .daily-muted{color:#8b949e;font-size:12px;line-height:1.8}
-#dailyAssistantSection .daily-item{padding:10px;border-bottom:1px solid #30363d}
-#dailyAssistantSection .daily-item:last-child{border-bottom:0}
-#dailyAssistantSection .daily-item-title{color:#c9d1d9;font-weight:bold}
-#dailyAssistantSection .daily-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-#dailyAssistantSection .daily-danger{background:#da3633}
-#dailyAssistantSection .daily-notice{color:#f85149}
-#dailyAssistantSection .daily-empty{color:#8b949e;text-align:center;padding:12px}
-#dailyAssistantSection .daily-label{display:block;color:#8b949e;font-size:12px}
-@media(max-width:520px){#dailyAssistantSection .daily-grid{grid-template-columns:1fr}}
 
 
-#dailyAssistantSection .daily-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin:16px 0}
-#dailyAssistantSection .daily-menu-card{background:linear-gradient(145deg,#1c2633,#111820);border:1px solid #303d4b;border-radius:13px;padding:17px 13px;min-height:112px;color:#c9d1d9;display:flex;flex-direction:column;align-items:flex-start;gap:7px;text-align:right;cursor:pointer;font-family:inherit;width:100%}
-#dailyAssistantSection .daily-menu-card:active{transform:scale(.99)}
-#dailyAssistantSection .daily-menu-card .daily-menu-icon{font-size:25px}
-#dailyAssistantSection .daily-menu-card strong{font-size:14px;color:#58a6ff}
-#dailyAssistantSection .daily-menu-card small{font-size:11px;color:#8b949e;line-height:1.7}
-#dailyAssistantSection .daily-subview{animation:fadeIn .18s ease}
-#dailyAssistantSection .daily-subview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-#dailyAssistantSection .daily-subview-head h4{margin:0;color:#d29922;font-size:17px}
-#dailyAssistantSection .daily-field{display:block;color:#8b949e;font-size:12px;margin:8px 0 4px}
-#dailyAssistantSection select,#dailyAssistantSection input[type="date"],#dailyAssistantSection input[type="time"],#dailyAssistantSection input[type="text"],#dailyAssistantSection textarea{width:100%;padding:11px;margin:5px 0 10px;border:1px solid #30363d;border-radius:8px;background:#0d1117;color:#c9d1d9;font-family:inherit}
-#dailyAssistantSection .daily-inline-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-#dailyAssistantSection .daily-wide{grid-column:1/-1}
-#dailyAssistantSection .daily-status{padding:10px;border:1px solid #30363d;border-radius:9px;background:#0d1117;margin:8px 0;line-height:1.9}
-#dailyAssistantSection .daily-code{font-size:28px;letter-spacing:7px;direction:ltr;text-align:center;color:#facc15;font-weight:bold;padding:16px}
-@media(max-width:520px){#dailyAssistantSection .daily-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dailyAssistantSection .daily-inline-form{grid-template-columns:1fr}}
 
 </style>
 </head>
@@ -106,9 +68,9 @@ th{color:#d29922;background:#0d1117}
     <h3 style="color:#58a6ff">بخش موردنظر را انتخاب کنید</h3>
     <div class="menu-grid">
       <button class="menu-card" onclick="showAdminSection('studentsSection')"><span>🎓</span><strong>افزودن دانش‌آموزان</strong><small>بانک دانش‌آموزان و مدیریت پایه‌ها</small></button>
-      <button class="menu-card" onclick="showAdminSection('teachersSection')"><span>👨‍🏫</span><strong>افزودن معلمان</strong><small>ساخت حساب و مدیریت معلمان</small></button>
-      <button class="menu-card" onclick="openDailyAssistant()"><span>🤖</span><strong>دستیار روزانه</strong><small>میزکار و امکانات دستیار در سامانه</small></button>
-      <button class="menu-card" onclick="openTeachersList()"><span>📋</span><strong>لیست معلمان</strong><small>مشاهده و مدیریت فهرست معلمان مدرسه</small></button>
+      <button class="menu-card" onclick="showAdminSection('addTeacherSection')"><span>➕</span><strong>افزودن معلم</strong><small>ساخت حساب کاربری معلم جدید</small></button>
+      <button class="menu-card" onclick="openTeachersList()"><span>📋</span><strong>لیست معلمان</strong><small>مشاهده جزئیات، ویرایش و حذف معلمان</small></button>
+      <button class="menu-card" onclick="showAdminSection('baleConnectSection')"><span>🔗</span><strong>اتصال به بله</strong><small>اتصال حساب مدیر به ربات بله</small></button>
     </div>
   </div>
   <section id="studentsSection" class="admin-section" hidden>
@@ -121,169 +83,36 @@ th{color:#d29922;background:#0d1117}
     <div id="studentGroupsList" style="margin-top:14px">در حال بارگذاری پایه‌ها...</div>
   </div>
   </section>
-  <section id="teachersSection" class="admin-section" hidden>
+  <section id="addTeacherSection" class="admin-section" hidden>
     <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
-  <div class="admin-box">
-    <h3>➕ ساخت معلم جدید</h3>
-    <div class="form-row">
-      <div><label>نام کاربری معلم</label><input id="newTeacherUsername" type="text" placeholder="مثلاً: ostad_ahmadi"></div>
-      <div><label>رمز عبور معلم</label><input id="newTeacherPassword" type="text" placeholder="رمز عبور"></div>
-      <div><label>نام مدرسه</label><input id="newTeacherSchool" type="text" placeholder="نام مدرسه"></div>
+    <div class="admin-box">
+      <h3>➕ افزودن معلم جدید</h3>
+      <div class="form-row">
+        <div><label>نام کاربری معلم</label><input id="newTeacherUsername" type="text" placeholder="مثلاً: ostad_ahmadi" autocomplete="off"></div>
+        <div><label>رمز عبور معلم</label><input id="newTeacherPassword" type="text" placeholder="رمز عبور" autocomplete="new-password"></div>
+        <div><label>نام مدرسه</label><input id="newTeacherSchool" type="text" placeholder="نام مدرسه"></div>
+      </div>
+      <button class="primary" onclick="createTeacher()" style="margin-top:12px">👨‍🏫 ثبت معلم</button>
+      <div id="createTeacherResult" style="margin-top:12px"></div>
     </div>
-    <button class="primary" onclick="createTeacher()" style="margin-top:12px">👨‍🏫 ساخت معلم</button>
-  </div>
-  <div class="admin-box"><h3>📋 لیست معلم‌ها</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">در حال بارگذاری...</div></div>
   </section>
-  <section id="reportsSection" class="admin-section" hidden>
+  <section id="teachersListSection" class="admin-section" hidden>
     <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
-    <div class="admin-box"><h3>📊 گزارش‌های مدیریتی</h3><p style="color:#8b949e;line-height:1.9">گزارش خلاصه فعالیت روزانه مدرسه در دستیار روزانه قرار دارد. برای مشاهده آن وارد بخش دستیار روزانه شوید.</p><button class="primary" onclick="openDailyAssistant()">رفتن به دستیار روزانه</button></div>
+    <div class="admin-box"><h3>📋 لیست معلمان</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">برای دریافت فهرست آماده‌اید.</div></div>
   </section>
-</div>
-
-
-<div class="container" id="dailyAssistantContainer">
-  <section id="dailyAssistantSection" class="admin-section" hidden>
-    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به پنل مدیر</button>
-    <div class="daily-top"><h3>🤖 دستیار روزانه مدرسه</h3></div>
-    <p class="daily-muted" id="dailyIdentity"></p>
-
-    <div id="dailyMainMenu">
-      <div class="daily-box">
-        <h4>بخش موردنظر را انتخاب کنید</h4>
-        <div class="daily-menu-grid">
-          <button class="daily-menu-card" onclick="dailyOpenView('workspace')"><span class="daily-menu-icon">🖥️</span><strong>میزکار</strong><small>خلاصه وضعیت و فعالیت‌های امروز</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('calendar')"><span class="daily-menu-icon">🗓️</span><strong>تقویم مدرسه</strong><small>مناسبت‌ها و رویدادهای مدرسه</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('schedule')"><span class="daily-menu-icon">📚</span><strong>برنامه کلاسی</strong><small>برنامه هفتگی کلاس‌ها</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('tasks')"><span class="daily-menu-icon">📝</span><strong>وظایف</strong><small>ثبت و پیگیری کارهای روزانه</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('reports')"><span class="daily-menu-icon">📊</span><strong>گزارش‌ها</strong><small>گزارش عملکرد و خلاصه مدرسه</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('settings')"><span class="daily-menu-icon">⏰</span><strong>تنظیمات و یادآوری‌ها</strong><small>ساعت اعلان‌ها و یادآوری حضور و غیاب</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('announcements')"><span class="daily-menu-icon">📣</span><strong>اعلام‌ها</strong><small>اعلان‌ها و اطلاعیه‌های مدرسه</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('bale')"><span class="daily-menu-icon">🔗</span><strong>اتصال بله</strong><small>اتصال حساب مدیر یا معلم به ربات</small></button>
-          <button class="daily-menu-card" onclick="dailyOpenView('help')"><span class="daily-menu-icon">❔</span><strong>راهنما</strong><small>روش استفاده از بخش‌های دستیار</small></button>
-        </div>
-      </div>
-    </div>
-
-    <div id="dailySubViews" hidden>
-      <div class="daily-subview-head">
-        <h4 id="dailyViewTitle">بخش دستیار روزانه</h4>
-        <button class="daily-btn daily-back" onclick="dailyShowMenu()">→ بازگشت به منوی دستیار</button>
-      </div>
-
-      <section class="daily-subview" id="dailyView-workspace" hidden>
-        <div class="daily-box"><h4>خلاصه وضعیت امروز</h4><div id="dailyDashboard" class="daily-grid"><div class="daily-empty">در حال دریافت اطلاعات...</div></div></div>
-        <div class="daily-box"><h4>فعالیت‌های اخیر</h4><div id="dailyActivity" class="daily-muted">در حال بارگذاری...</div></div>
-        <div class="daily-box" id="dailySchoolSummaryBox"><h4>خلاصه مدرسه</h4><div id="dailySchoolSummary" class="daily-muted">در حال دریافت گزارش...</div></div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-calendar" hidden>
-        <div class="daily-box">
-          <div class="daily-actions">
-            <button class="daily-btn" onclick="dailyLoadCalendar('week')">۷ روز آینده</button>
-            <button class="daily-btn" onclick="dailyLoadCalendar('month')">۳۰ روز آینده</button>
-            <button class="daily-btn daily-back" onclick="dailyLoadCalendar('all')">همه مناسبت‌های آینده</button>
-          </div>
-          <div id="dailyCalendar" class="daily-muted">برای دریافت رویدادها، یکی از بازه‌ها را انتخاب کنید.</div>
-        </div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-schedule" hidden>
-        <div class="daily-box">
-          <label class="daily-field" for="dailyScheduleWeekday">فیلتر روز هفته (اختیاری)</label>
-          <select id="dailyScheduleWeekday"><option value="">همه روزها</option><option value="0">یکشنبه</option><option value="1">دوشنبه</option><option value="2">سه‌شنبه</option><option value="3">چهارشنبه</option><option value="4">پنجشنبه</option><option value="5">جمعه</option><option value="6">شنبه</option></select>
-          <button class="daily-btn" onclick="dailyLoadSchedule()">نمایش برنامه کلاسی</button>
-          <div id="dailySchedule" class="daily-muted">برای مشاهده برنامه، دکمه بالا را بزنید.</div>
-        </div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-tasks" hidden>
-        <div class="daily-box">
-          <h4>➕ ثبت وظیفه روزانه</h4>
-          <label class="daily-label" for="dailyTaskTitle">عنوان وظیفه</label><input id="dailyTaskTitle" maxlength="180" placeholder="مثلاً بررسی تکالیف کلاس نهم">
-          <label class="daily-label" for="dailyTaskDescription">توضیحات</label><textarea id="dailyTaskDescription" rows="3" placeholder="توضیحات اختیاری"></textarea>
-          <label class="daily-label" for="dailyTaskDueDate">تاریخ سررسید</label><input id="dailyTaskDueDate" type="date">
-          <button class="daily-btn" onclick="dailyCreateTask()">ثبت وظیفه</button>
-        </div>
-        <div class="daily-box"><h4>وظایف من</h4><div id="dailyTasks" class="daily-muted">در حال بارگذاری...</div></div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-reports" hidden>
-        <div class="daily-box">
-          <label class="daily-field" for="dailyReportPeriod">دوره گزارش</label>
-          <select id="dailyReportPeriod"><option value="daily">روزانه</option><option value="weekly">هفتگی</option><option value="monthly">ماهانه</option><option value="yearly">سالانه</option></select>
-          <button class="daily-btn" onclick="dailyLoadReports()">دریافت گزارش</button>
-          <div id="dailyReports" class="daily-muted">برای دریافت گزارش، دوره را انتخاب کنید.</div>
-        </div>
-        <div class="daily-box" id="dailyTeacherPerformanceBox"><h4>عملکرد معلمان</h4><button class="daily-btn" onclick="dailyLoadTeacherPerformance()">دریافت گزارش عملکرد معلمان</button><div id="dailyTeacherPerformance" class="daily-muted"></div></div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-settings" hidden>
-        <div class="daily-box"><h4>تنظیمات اعلان‌ها</h4><div id="dailyPreferences" class="daily-muted">در حال دریافت تنظیمات...</div><button class="daily-btn" onclick="dailySavePreferences()">ذخیره تنظیمات</button></div>
-        <div class="daily-box" id="dailyAttendanceReminderBox"><h4>یادآوری حضور و غیاب</h4><div id="dailyAttendanceReminders" class="daily-muted">در حال دریافت تنظیمات...</div><button class="daily-btn" onclick="dailySaveAttendanceReminders()">ذخیره یادآوری‌ها</button></div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-announcements" hidden>
-        <div class="daily-box">
-          <h4>اعلان‌ها و اطلاعیه‌ها</h4>
-          <div id="dailyNotifications" class="daily-muted">در حال بارگذاری...</div>
-        </div>
-        <div class="daily-box" id="dailyBroadcastBox">
-          <h4>ارسال اطلاعیه به مدرسه</h4>
-          <label class="daily-label" for="dailyBroadcastTitle">عنوان اطلاعیه</label><input id="dailyBroadcastTitle" maxlength="180" placeholder="عنوان اطلاعیه">
-          <label class="daily-label" for="dailyBroadcastMessage">متن اطلاعیه</label><textarea id="dailyBroadcastMessage" rows="4" placeholder="متن اطلاعیه را وارد کنید"></textarea>
-          <button class="daily-btn" onclick="dailySendBroadcast()">ارسال اطلاعیه</button>
-          <p class="daily-muted">ارسال اطلاعیه فقط در صورت داشتن مجوز مدیریتی در سرور انجام می‌شود.</p>
-        </div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-bale" hidden>
-        <div class="daily-box">
-          <h4>اتصال حساب به ربات بله</h4>
-          <div id="dailyBaleStatus" class="daily-status">در حال بررسی وضعیت اتصال...</div>
-          <div class="daily-actions">
-            <button class="daily-btn" onclick="dailyCheckBaleStatus()">بررسی وضعیت اتصال</button>
-            <button class="daily-btn" onclick="dailyGenerateBaleCode()">ساخت کد اتصال</button>
-          </div>
-          <div id="dailyBaleCodeResult"></div>
-          <p class="daily-muted">پس از دریافت کد شش‌رقمی، وارد گفت‌وگوی خصوصی ربات بله شوید و کد را ارسال کنید. کد اتصال ۱۰ دقیقه اعتبار دارد.</p>
-          <p><a href="https://ble.ir/Modiriat_Madrese_Bot" target="_blank" rel="noopener" style="color:#58a6ff">باز کردن ربات مدیریت مدرسه در بله</a></p>
-        </div>
-      </section>
-
-      <section class="daily-subview" id="dailyView-help" hidden>
-        <div class="daily-box">
-          <h4>راهنمای دستیار روزانه</h4>
-          <div class="daily-item"><strong>میزکار:</strong> خلاصه وظایف، فعالیت‌ها و اعلان‌های امروز را نشان می‌دهد.</div>
-          <div class="daily-item"><strong>تقویم مدرسه:</strong> مناسبت‌های امروز و آینده را نمایش می‌دهد و رویدادهای گذشته را پنهان می‌کند.</div>
-          <div class="daily-item"><strong>برنامه کلاسی:</strong> برنامه ثبت‌شده کلاس‌ها را نمایش می‌دهد.</div>
-          <div class="daily-item"><strong>وظایف:</strong> امکان ثبت وظیفه، تکمیل یا لغو وظایف را فراهم می‌کند.</div>
-          <div class="daily-item"><strong>گزارش‌ها:</strong> گزارش‌های دوره‌ای و در صورت دسترسی، عملکرد معلمان را نشان می‌دهد.</div>
-          <div class="daily-item"><strong>تنظیمات و یادآوری‌ها:</strong> زمان‌بندی اعلان‌ها و یادآوری حضور و غیاب را مدیریت می‌کند.</div>
-          <div class="daily-item"><strong>اعلام‌ها:</strong> اعلان‌های دریافتی را نمایش می‌دهد؛ ارسال اطلاعیه تابع مجوز حساب است.</div>
-          <div class="daily-item"><strong>اتصال بله:</strong> کد یک‌بارمصرف بسازید و آن را در گفت‌وگوی خصوصی ربات ارسال کنید.</div>
-        </div>
-      </section>
+  <section id="baleConnectSection" class="admin-section" hidden>
+    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
+    <div class="admin-box">
+      <h3>🔗 اتصال حساب مدیر به ربات بله</h3>
+      <p style="color:#8b949e;line-height:1.9;font-size:13px">برای اتصال، کد یک‌بارمصرف بسازید و آن را در گفت‌وگوی خصوصی ربات بله ارسال کنید. کد پس از ۱۰ دقیقه منقضی می‌شود.</p>
+      <button class="primary" onclick="generateBaleLinkCode('admin')">ساخت کد اتصال</button>
+      <div id="baleConnectionResult" style="margin-top:14px"></div>
+      <p style="margin-top:12px"><a href="https://ble.ir/madrse_man" target="_blank" rel="noopener" style="color:#58a6ff">ورود به ربات بله</a></p>
     </div>
   </section>
+
 </div>
 
-<div class="modal-overlay" id="studentGroupModal">
-  <div class="modal-box">
-    <h3 id="studentGroupModalTitle">مدیریت دانش‌آموزان</h3>
-    <p style="color:#8b949e;font-size:12px;line-height:1.8">هر دانش‌آموز را در یک خط بنویسید. برای هر نفر یک کد ورود و رمز اولیه یکتا ساخته می‌شود؛ اگر همان دانش‌آموز در چند درس باشد، حسابش مشترک می‌ماند.</p>
-    <textarea id="studentNamesInput" rows="8" placeholder="نام و نام خانوادگی دانش‌آموز اول&#10;نام و نام خانوادگی دانش‌آموز دوم" style="width:100%;margin-top:10px;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-family:inherit;resize:vertical"></textarea>
-    <button class="primary" id="saveStudentNamesButton" onclick="saveGroupStudents()" style="margin-top:10px">ذخیره دانش‌آموزان</button>
-    <div id="groupStudentsResult" style="margin-top:14px"></div>
-    <button class="modal-close" onclick="document.getElementById('studentGroupModal').classList.remove('show')">بستن</button>
-  </div>
-</div>
-
-<div class="modal-overlay" id="detailsModal">
-  <div class="modal-box">
-    <h3 id="detailsTitle">جزئیات معلم</h3><div id="detailsContent"></div>
-    <button class="modal-close" onclick="document.getElementById('detailsModal').classList.remove('show')">بستن</button>
-  </div>
-</div>
 
 <script>
 const API_BASE='https://madrase-man.onrender.com/api';
@@ -369,12 +198,10 @@ async function loadTeachers(){
     <div class="teacher-info">
      <div class="teacher-username">👨‍🏫 ${esc(t.username)}</div>
      <div class="teacher-meta">🏫 ${esc(t.school_name||'—')} • ${Number(t.class_count)||0} کلاس</div>
-     <div id="teacher-pass-${Number(t.id)}"></div>
-     <button class="btn-show-pass" style="padding:4px 8px;font-size:11px;margin-top:5px" onclick="showTeacherPassword(${Number(t.id)},this)">👁️ مشاهده رمز</button>
     </div>
     <div class="teacher-actions">
      <button class="btn-details" onclick="viewTeacherDetails(${Number(t.id)})">مشاهده جزئیات</button>
-     <button class="btn-delete" onclick="resetTeacherPassword(${Number(t.id)})">🔄 بازنشانی رمز</button>
+     <button class="btn-details" data-username="${esc(t.username)}" data-school="${esc(t.school_name||'')}" onclick="editTeacher(${Number(t.id)},this)">✏️ ویرایش</button>
      <button class="btn-delete" onclick="deleteTeacher(${Number(t.id)})">🗑️ حذف</button>
     </div>
    </div>`).join('');
@@ -414,9 +241,23 @@ async function createTeacher(){
    document.getElementById('newTeacherUsername').value='';
    document.getElementById('newTeacherPassword').value='';
    document.getElementById('newTeacherSchool').value='';
-   alert('✅ معلم با موفقیت ساخته شد!');loadTeachers();
+   document.getElementById('createTeacherResult').innerHTML='<p style="color:#3fb950">✅ معلم با موفقیت ثبت شد.</p>';
   }else alert('❌ '+data.error);
  }catch(e){alert('خطای شبکه: '+e.message);}
+}
+async function editTeacher(id,button){
+ const username=prompt('نام کاربری جدید معلم:',button.dataset.username||'');
+ if(username===null)return;
+ const schoolName=prompt('نام مدرسه:',button.dataset.school||'');
+ if(schoolName===null)return;
+ if(!username.trim()){alert('نام کاربری نمی‌تواند خالی باشد.');return;}
+ try{
+  const response=await fetch(`${API_BASE}/admin/teachers/${id}`,{method:'PUT',headers:authHeaders(),body:JSON.stringify({username:username.trim(),schoolName:schoolName.trim()})});
+  const data=await response.json();
+  if(!response.ok||!data.ok){alert(data.error||'ویرایش معلم انجام نشد.');return;}
+  alert('اطلاعات معلم ویرایش شد.');
+  await loadTeachers();
+ }catch(error){alert('خطای شبکه: '+error.message);}
 }
 async function deleteTeacher(id){
  if(!confirm('حذف این معلم و تمام کلاس‌ها و اطلاعات وابسته به او؟ این کار قابل بازگشت نیست.'))return;
@@ -477,209 +318,23 @@ function showAdminSection(id){
  document.getElementById('adminHome').hidden=true;
  document.querySelectorAll('.admin-section').forEach(section=>section.hidden=section.id!==id);
  if(id==='studentsSection')loadStudentGroups();
- if(id==='teachersSection')loadTeachers();
- if(id==='dailyAssistantSection')loadDailyAssistant();
+ if(id==='teachersListSection')loadTeachers();
 }
-function openDailyAssistant(){showAdminSection('dailyAssistantSection');}
-function openTeachersList(){showAdminSection('teachersSection');const list=document.getElementById('teachersList');if(list)list.scrollIntoView({behavior:'smooth',block:'start'});}
+function openTeachersList(){showAdminSection('teachersListSection');}
 
-// Daily Assistant: embedded in the admin panel; uses the existing authenticated API.
-const DAILY_ASSISTANT_API=API_BASE+'/daily-assistant';
-let dailyPreferenceData={};
-function dailyEsc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-function dailyHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+token};}
-async function dailyApi(path,options={}){
- const response=await fetch(DAILY_ASSISTANT_API+path,{...options,headers:{...dailyHeaders(),...(options.headers||{})}});
- let data;try{data=await response.json();}catch{throw new Error('پاسخ سرور قابل خواندن نیست');}
- if(!response.ok||data.success===false)throw new Error(data.message||'درخواست ناموفق بود');
- return data.data??data;
-}
-function dailyAsArray(value){if(Array.isArray(value))return value;if(value&&Array.isArray(value.items))return value.items;if(value&&Array.isArray(value.tasks))return value.tasks;if(value&&Array.isArray(value.notifications))return value.notifications;if(value&&Array.isArray(value.activities))return value.activities;return [];}
-function dailyShowError(id,error){document.getElementById(id).innerHTML='<p class="daily-notice">'+dailyEsc(error.message||'خطا در دریافت اطلاعات')+'</p>';}
-async function dailyLoadDashboard(){
- try{const data=await dailyApi('/dashboard');const tasks=data.tasks||{},activities=data.activities||{},notifications=data.notifications||{};
-  document.getElementById('dailyDashboard').innerHTML=[['وظایف در انتظار',tasks.pending??0],['وظایف تکمیل‌شده',tasks.completed??0],['فعالیت‌های امروز',activities.total??0],['اعلان خوانده‌نشده',notifications.unread??0]].map(([label,value])=>'<div class="daily-stat"><span class="daily-muted">'+dailyEsc(label)+'</span><strong>'+dailyEsc(value)+'</strong></div>').join('');
- }catch(error){dailyShowError('dailyDashboard',error);}
-}
-async function dailyLoadTasks(){
- try{const data=await dailyApi('/tasks');const items=dailyAsArray(data);const element=document.getElementById('dailyTasks');
-  if(!items.length){element.innerHTML='<div class="daily-empty">وظیفه‌ای برای نمایش وجود ندارد.</div>';return;}
-  element.innerHTML=items.map(task=>{const id=Number(task.id);const done=!!(task.completed||task.is_completed||task.status==='completed');return '<div class="daily-item"><div class="daily-item-title">'+dailyEsc(task.title||task.name||'وظیفه')+'</div><div class="daily-muted">'+dailyEsc(task.description||'')+' '+(task.due_date?' | سررسید: '+dailyEsc(task.due_date):'')+'</div>'+(done?'':'<div class="daily-actions"><button class="daily-btn" onclick="dailyCompleteTask('+id+')">تکمیل شد</button><button class="daily-btn daily-danger" onclick="dailyCancelTask('+id+')">لغو</button></div>')+'</div>';}).join('');
- }catch(error){dailyShowError('dailyTasks',error);}
-}
-async function dailyCreateTask(){
- const title=document.getElementById('dailyTaskTitle').value.trim();if(!title){alert('عنوان وظیفه را وارد کنید.');return;}
- const body={title,description:document.getElementById('dailyTaskDescription').value.trim(),dueDate:document.getElementById('dailyTaskDueDate').value||null};
- try{await dailyApi('/tasks',{method:'POST',body:JSON.stringify(body)});document.getElementById('dailyTaskTitle').value='';document.getElementById('dailyTaskDescription').value='';await Promise.all([dailyLoadTasks(),dailyLoadDashboard()]);alert('وظیفه ثبت شد.');}catch(error){alert(error.message);}
-}
-async function dailyCompleteTask(id){if(!id)return;try{await dailyApi('/tasks/'+id+'/complete',{method:'POST',body:'{}'});await Promise.all([dailyLoadTasks(),dailyLoadDashboard()]);}catch(error){alert(error.message);}}
-async function dailyCancelTask(id){if(!id||!confirm('این وظیفه لغو شود؟'))return;try{await dailyApi('/tasks/'+id+'/cancel',{method:'POST',body:'{}'});await Promise.all([dailyLoadTasks(),dailyLoadDashboard()]);}catch(error){alert(error.message);}}
-async function dailyLoadNotifications(){
- try{const data=await dailyApi('/notifications');const items=dailyAsArray(data);const element=document.getElementById('dailyNotifications');
-  if(!items.length){element.innerHTML='<div class="daily-empty">اعلان جدیدی وجود ندارد.</div>';return;}
-  element.innerHTML=items.map(item=>'<div class="daily-item"><div class="daily-item-title">'+dailyEsc(item.title||item.message||'اعلان')+'</div><div class="daily-muted">'+dailyEsc(item.created_at||item.createdAt||'')+'</div>'+(item.read_at?'<small>خوانده‌شده</small>':'<button class="daily-btn" onclick="dailyReadNotification('+Number(item.id)+')">علامت‌گذاری به‌عنوان خوانده‌شده</button>')+'</div>').join('');
- }catch(error){dailyShowError('dailyNotifications',error);}
-}
-async function dailyReadNotification(id){try{await dailyApi('/notifications/'+id+'/read',{method:'POST',body:'{}'});await Promise.all([dailyLoadNotifications(),dailyLoadDashboard()]);}catch(error){alert(error.message);}}
-async function dailyLoadActivity(){
- try{const data=await dailyApi('/activity?limit=20');const items=dailyAsArray(data);document.getElementById('dailyActivity').innerHTML=items.length?items.map(item=>'<div class="daily-item">'+dailyEsc(item.description||item.type||'فعالیت')+'<div class="daily-muted">'+dailyEsc(item.created_at||item.createdAt||'')+'</div></div>').join(''):'<div class="daily-empty">فعالیتی برای نمایش وجود ندارد.</div>';}catch(error){dailyShowError('dailyActivity',error);}
-}
-async function dailyLoadPreferences(){
- try{dailyPreferenceData=await dailyApi('/preferences')||{};const element=document.getElementById('dailyPreferences');const fields=['morning_enabled','reminder_enabled','evening_enabled'];
-  element.innerHTML=fields.map(key=>'<label class="daily-item" style="display:block"><input style="width:auto" type="checkbox" data-daily-pref="'+key+'" '+(dailyPreferenceData[key]?'checked':'')+'> '+({morning_enabled:'اعلان صبحگاهی',reminder_enabled:'یادآوری‌ها',evening_enabled:'گزارش پایان روز'}[key])+'</label>').join('')+'<label class="daily-muted" for="dailyMorningTime">ساعت اعلان صبحگاهی</label><input type="time" id="dailyMorningTime" value="'+dailyEsc(dailyPreferenceData.morning_time||'08:00')+'"><label class="daily-muted" for="dailyReminderTime">ساعت یادآوری</label><input type="time" id="dailyReminderTime" value="'+dailyEsc(dailyPreferenceData.reminder_time||'10:00')+'"><label class="daily-muted" for="dailyEveningTime">ساعت گزارش پایان روز</label><input type="time" id="dailyEveningTime" value="'+dailyEsc(dailyPreferenceData.evening_time||'18:00')+'"><label class="daily-muted" for="dailyTimezone">منطقه زمانی</label><input id="dailyTimezone" value="'+dailyEsc(dailyPreferenceData.timezone||'Asia/Tehran')+'">';
- }catch(error){dailyShowError('dailyPreferences',error);}
-}
-async function dailySavePreferences(){
- const body={...dailyPreferenceData};document.querySelectorAll('[data-daily-pref]').forEach(element=>body[element.dataset.dailyPref]=element.checked);
- body.morning_time=document.getElementById('dailyMorningTime').value;body.reminder_time=document.getElementById('dailyReminderTime').value;body.evening_time=document.getElementById('dailyEveningTime').value;body.timezone=document.getElementById('dailyTimezone').value.trim();
- try{dailyPreferenceData=await dailyApi('/preferences',{method:'PATCH',body:JSON.stringify(body)})||body;alert('تنظیمات ذخیره شد.');}catch(error){alert(error.message);}
-}
-async function dailyLoadSchoolSummary(){
- try{const data=await dailyApi('/school-summary');const tasks=data.tasks||{};const activities=Array.isArray(data.activities)?data.activities:[];
-  document.getElementById('dailySchoolSummary').innerHTML='<div class="daily-grid"><div class="daily-stat"><span class="daily-muted">وظایف در انتظار</span><strong>'+dailyEsc(tasks.pending??0)+'</strong></div><div class="daily-stat"><span class="daily-muted">وظایف تکمیل‌شده</span><strong>'+dailyEsc(tasks.completed??0)+'</strong></div><div class="daily-stat"><span class="daily-muted">اعلان‌های خوانده‌نشده</span><strong>'+dailyEsc(data.unreadNotifications??0)+'</strong></div></div>'+(activities.length?activities.map(item=>'<div class="daily-item">'+dailyEsc(item.role)+' | '+dailyEsc(item.activity_type)+' : '+dailyEsc(item.total)+'</div>').join(''):'<p class="daily-muted">فعالیتی برای نمایش ثبت نشده است.</p>');
- }catch(error){dailyShowError('dailySchoolSummary',error);}
-}
-let dailyAssistantLoaded=false;
-function loadDailyAssistant(){
- document.getElementById('dailyIdentity').textContent='حساب: '+(currentUser.username||'')+' | مدرسه: '+(currentUser.schoolName||'—');
- if(currentUser.role!=='admin'){
-  document.getElementById('dailySchoolSummaryBox').hidden=true;
-  document.getElementById('dailyTeacherPerformanceBox').hidden=true;
-  document.getElementById('dailyBroadcastBox').hidden=true;
- }
- dailyShowMenu();
- dailyAssistantLoaded=true;
-}
-
-
-const dailyViewTitles={workspace:'🖥️ میزکار',calendar:'🗓️ تقویم مدرسه',schedule:'📚 برنامه کلاسی',tasks:'📝 وظایف',reports:'📊 گزارش‌ها',settings:'⏰ تنظیمات و یادآوری‌ها',announcements:'📣 اعلام‌ها',bale:'🔗 اتصال بله',help:'❔ راهنما'};
-function dailyShowMenu(){
- document.getElementById('dailyMainMenu').hidden=false;
- document.getElementById('dailySubViews').hidden=true;
- document.querySelectorAll('#dailySubViews .daily-subview').forEach(x=>x.hidden=true);
-}
-async function dailyOpenView(name){
- document.getElementById('dailyMainMenu').hidden=true;
- document.getElementById('dailySubViews').hidden=false;
- document.querySelectorAll('#dailySubViews .daily-subview').forEach(x=>x.hidden=x.id!=='dailyView-'+name);
- document.getElementById('dailyViewTitle').textContent=dailyViewTitles[name]||'دستیار روزانه';
+async function generateBaleLinkCode(role){
+ const target=document.getElementById('baleConnectionResult');
+ target.textContent='در حال ساخت کد اتصال...';
  try{
-  if(name==='workspace')await Promise.all([dailyLoadDashboard(),dailyLoadActivity(),currentUser.role==='admin'?dailyLoadSchoolSummary():Promise.resolve()]);
-  if(name==='calendar')await dailyLoadCalendar('all');
-  if(name==='schedule')await dailyLoadSchedule();
-  if(name==='tasks')await Promise.all([dailyLoadTasks(),dailyLoadDashboard()]);
-  if(name==='reports')await dailyLoadReports();
-  if(name==='settings')await Promise.all([dailyLoadPreferences(),dailyLoadAttendanceReminders()]);
-  if(name==='announcements')await dailyLoadNotifications();
-  if(name==='bale')await dailyCheckBaleStatus();
- }catch(e){console.error('Daily assistant view error:',e);}
+  const response=await fetch(API_BASE+'/bale/link-code',{method:'POST',headers:authHeaders(),body:JSON.stringify({role})});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||data.error||'ساخت کد ناموفق بود');
+  target.innerHTML='<div style="background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:14px;text-align:center"><p>کد یک‌بارمصرف شما:</p><div id="baleCodeValue" dir="ltr" style="font-size:30px;letter-spacing:7px;color:#facc15;font-weight:bold;padding:14px">'+esc(data.code)+'</div><p style="color:#8b949e;font-size:12px">اعتبار کد: ۱۰ دقیقه</p><button class="primary" onclick="copyBaleCode()">📋 کپی کد</button></div>';
+ }catch(error){target.innerHTML='<p style="color:#f85149">'+esc(error.message)+'</p>';}
 }
-function dailyRenderNode(value,label=''){
- if(value===null||value===undefined)return '';
- if(Array.isArray(value)){
-  if(!value.length)return '<div class="daily-empty">موردی برای نمایش ثبت نشده است.</div>';
-  return value.map(item=>dailyRenderNode(item)).join('');
- }
- if(typeof value==='object'){
-  const title=value.title||value.name||value.class_name||value.teacher_name||value.subject||label;
-  const ignored=new Set(['id','title','name','class_name','teacher_name','subject']);
-  const scalar=[],nested=[];
-  for(const [key,item] of Object.entries(value)){
-   if(ignored.has(key)||item===undefined)continue;
-   if(item!==null && typeof item==='object')nested.push([key,item]);else scalar.push([key,item]);
-  }
-  return '<div class="daily-item">'+(title?'<div class="daily-item-title">'+dailyEsc(title)+'</div>':'')+
-   scalar.map(([key,item])=>'<div class="daily-muted">'+dailyEsc(key)+': '+dailyEsc(item===null?'—':typeof item==='boolean'?(item?'بله':'خیر'):item)+'</div>').join('')+
-   nested.map(([key,item])=>'<div class="daily-box" style="margin:8px 0;padding:10px"><strong>'+dailyEsc(key)+'</strong>'+dailyRenderNode(item)+'</div>').join('')+'</div>';
- }
- return '<div class="daily-item">'+(label?'<span class="daily-muted">'+dailyEsc(label)+': </span>':'')+dailyEsc(value)+'</div>';
-}
-function dailyRenderData(target,data){
- const el=document.getElementById(target);if(!el)return;
- if(data===null||data===undefined){el.innerHTML='<div class="daily-empty">اطلاعاتی برای نمایش وجود ندارد.</div>';return;}
- el.innerHTML=dailyRenderNode(data);
-}
-async function dailyLoadCalendar(range='all'){
- const el=document.getElementById('dailyCalendar');el.textContent='در حال دریافت مناسبت‌های امروز و آینده...';
- try{
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
-  const part=k=>parts.find(x=>x.type===k)?.value||'00';
-  const today=new Date(part('year')+'-'+part('month')+'-'+part('day')+'T12:00:00');
-  const to=new Date(today);
-  if(range==='week')to.setDate(to.getDate()+6);
-  else if(range==='month')to.setDate(to.getDate()+29);
-  else to.setFullYear(2099,11,31);
-  const fmt=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  const data=await dailyApi('/calendar?from='+encodeURIComponent(fmt(today))+'&to='+encodeURIComponent(fmt(to)));
-  const items=dailyAsArray(data);
-  if(!items.length){el.innerHTML='<div class="daily-empty">از امروز به بعد مناسبتی ثبت نشده است.</div>';return;}
-  el.innerHTML=items.map(event=>{
-   const raw=event.starts_at||event.start_date||event.date||event.startsAt||'';
-   const date=String(raw).slice(0,10);
-   const title=event.title||event.name||event.event_title||'مناسبت مدرسه';
-   return '<div class="daily-item"><div class="daily-muted">'+dailyEsc(date||'تاریخ ثبت نشده')+'</div><div class="daily-item-title">'+dailyEsc(title)+'</div></div>';
-  }).join('');
- }catch(e){dailyShowError('dailyCalendar',e);}
-}
-async function dailyLoadSchedule(){
- const el=document.getElementById('dailySchedule');el.textContent='در حال دریافت برنامه کلاسی...';
- try{const weekday=document.getElementById('dailyScheduleWeekday').value;const data=await dailyApi('/schedule'+(weekday!==''?'?weekday='+encodeURIComponent(weekday):''));dailyRenderData('dailySchedule',data);}
- catch(e){dailyShowError('dailySchedule',e);}
-}
-async function dailyLoadReports(){
- const period=document.getElementById('dailyReportPeriod').value;
- const el=document.getElementById('dailyReports');el.textContent='در حال دریافت گزارش...';
- try{const data=await dailyApi('/reports?period='+encodeURIComponent(period));dailyRenderData('dailyReports',data);}
- catch(e){dailyShowError('dailyReports',e);}
-}
-async function dailyLoadTeacherPerformance(){
- const el=document.getElementById('dailyTeacherPerformance');el.textContent='در حال دریافت گزارش عملکرد...';
- try{const data=await dailyApi('/teacher-performance');dailyRenderData('dailyTeacherPerformance',data);}
- catch(e){dailyShowError('dailyTeacherPerformance',e);}
-}
-let dailyAttendanceReminderData={};
-async function dailyLoadAttendanceReminders(){
- const el=document.getElementById('dailyAttendanceReminders');
- if(currentUser.role!=='teacher'){document.getElementById('dailyAttendanceReminderBox').hidden=true;return;}
- try{
-  dailyAttendanceReminderData=await dailyApi('/attendance-reminders')||{};
-  const enabled=!!(dailyAttendanceReminderData.enabled??dailyAttendanceReminderData.reminder_enabled);
-  const time=dailyAttendanceReminderData.time||dailyAttendanceReminderData.reminder_time||'08:00';
-  el.innerHTML='<label class="daily-item"><input type="checkbox" id="dailyAttendanceReminderEnabled" style="width:auto" '+(enabled?'checked':'')+'> فعال‌سازی یادآوری حضور و غیاب</label><label class="daily-field" for="dailyAttendanceReminderTime">ساعت یادآوری</label><input id="dailyAttendanceReminderTime" type="time" value="'+dailyEsc(time)+'">';
- }catch(e){dailyShowError('dailyAttendanceReminders',e);}
-}
-async function dailySaveAttendanceReminders(){
- const body={enabled:document.getElementById('dailyAttendanceReminderEnabled').checked,reminderTime:document.getElementById('dailyAttendanceReminderTime').value,weekdays:Array.isArray(dailyAttendanceReminderData.weekdays)?dailyAttendanceReminderData.weekdays:[6,0,1,2,3]};
- try{dailyAttendanceReminderData=await dailyApi('/attendance-reminders',{method:'PUT',body:JSON.stringify(body)})||body;alert('تنظیمات یادآوری ذخیره شد.');}
- catch(e){alert(e.message);}
-}
-async function dailySendBroadcast(){
- const title=document.getElementById('dailyBroadcastTitle').value.trim(),message=document.getElementById('dailyBroadcastMessage').value.trim();
- if(!title||!message){alert('عنوان و متن اطلاعیه را وارد کنید.');return;}
- if(currentUser.role!=='admin'){alert('ارسال اطلاعیه گروهی فقط برای مدیر مدرسه مجاز است.');return;}
- if(!confirm('اطلاعیه برای کاربران مجاز مدرسه ارسال شود؟'))return;
- try{await dailyApi('/notifications/broadcast',{method:'POST',body:JSON.stringify({title,message})});document.getElementById('dailyBroadcastTitle').value='';document.getElementById('dailyBroadcastMessage').value='';alert('درخواست ارسال اطلاعیه ثبت شد.');await dailyLoadNotifications();}
- catch(e){alert(e.message);}
-}
-async function dailyCheckBaleStatus(){
- const el=document.getElementById('dailyBaleStatus');if(!el)return;
- el.textContent='در حال بررسی وضعیت اتصال...';
- try{
-  const result=await dailyApi('/bale-link-status');
-  const linked=!!(result.linked??result.data?.bale_user_id);
-  el.textContent=linked?'✅ این حساب به بله متصل است.':'هنوز این حساب به ربات بله متصل نشده است.';
- }catch(e){el.textContent='خطا در بررسی اتصال: '+e.message;}
-}
-let dailyLastBaleCode='';
-async function dailyCopyBaleCode(){try{await navigator.clipboard.writeText(dailyLastBaleCode);alert('کد کپی شد.');}catch(e){alert('کپی خودکار در دسترس نیست؛ کد را دستی کپی کنید.');}}
-async function dailyGenerateBaleCode(){
- const target=document.getElementById('dailyBaleCodeResult');target.textContent='در حال ساخت کد...';
- try{
-  const result=await dailyApi('/bale-link-code',{method:'POST',body:'{}'});
-  if(!result.code)throw new Error(result.message||'کد اتصال از سرور دریافت نشد.');
-  dailyLastBaleCode=String(result.code);
-  target.innerHTML='<div class="daily-status"><div>کد یک‌بارمصرف اتصال:</div><div class="daily-code">'+dailyEsc(result.code)+'</div><div class="daily-muted">اعتبار: ۱۰ دقیقه. کد را فقط در گفت‌وگوی خصوصی ربات بله ارسال کنید.</div><button class="daily-btn" onclick="dailyCopyBaleCode()">کپی کد</button></div>';
- }catch(e){target.textContent='خطا در ساخت کد: '+e.message;}
+async function copyBaleCode(){
+ const code=document.getElementById('baleCodeValue')?.textContent||'';if(!code)return;
+ try{await navigator.clipboard.writeText(code);alert('کد اتصال کپی شد.');}catch{alert('کد اتصال: '+code);}
 }
 
 function logout(){localStorage.clear();location.href='index.html';}

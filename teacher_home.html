@@ -13,7 +13,7 @@ body{background:#0d1117;color:#c9d1d9;padding:15px;min-height:100vh}
 .top-bar h2{color:#58a6ff;font-size:20px}
 .top-buttons{display:flex;gap:6px;flex-wrap:wrap}
 .top-buttons button{padding:8px 14px;border:0;border-radius:8px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:bold;color:white}
-.btn-assignments{background:#d29922}.btn-events{background:#8957e5}.btn-logout{background:#da3633}.btn-reports{background:#238636}
+.btn-assignments{background:#d29922}.btn-events{background:#8957e5}.btn-logout{background:#da3633}.btn-reports{background:#238636}.btn-bale{background:#238636}
 .admin-box{background:#161b22;padding:20px;border-radius:12px;margin-bottom:20px;border:1px solid #30363d}
 .admin-box h3{color:#58a6ff;margin-bottom:12px;font-size:16px}
 input,textarea,select{width:100%;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9;font-size:14px;outline:none;font-family:inherit}
@@ -71,6 +71,7 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
   <div class="top-buttons">
    <button class="btn-assignments" onclick="location.href='assignments.html'">📚 تکالیف</button>
    <button class="btn-events" onclick="location.href='events.html'">📅 رویدادها</button>
+   <button class="btn-bale" onclick="openBaleConnect()">🔗 اتصال به بله</button>
    <button class="btn-logout" onclick="logout()">🚪 خروج</button>
   </div>
  </div>
@@ -78,6 +79,14 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
  <div class="admin-box" style="background:linear-gradient(135deg,rgba(31,111,235,.15),rgba(0,0,0,.3));border-color:#1f6feb">
   <h3 id="welcomeMsg">👋 خوش آمدید</h3>
   <p id="schoolNameMsg" style="color:#8b949e;font-size:13px"></p>
+ </div>
+
+ <div class="admin-box" id="baleConnectPanel" hidden>
+  <h3>🔗 اتصال حساب معلم به ربات بله</h3>
+  <p style="color:#8b949e;font-size:13px;line-height:1.9">کد یک‌بارمصرف بسازید و آن را در گفت‌وگوی خصوصی ربات بله ارسال کنید. کد پس از ۱۰ دقیقه منقضی می‌شود.</p>
+  <button class="primary" onclick="generateBaleLinkCode()">ساخت کد اتصال</button>
+  <div id="baleConnectionResult" style="margin-top:14px"></div>
+  <p style="margin-top:12px"><a href="https://ble.ir/madrse_man" target="_blank" rel="noopener" style="color:#58a6ff">ورود به ربات بله</a></p>
  </div>
 
  <div class="admin-box">
@@ -746,6 +755,26 @@ function attendanceStatusLabel(status){
  if(value==='late'||value==='تاخیر'||value==='تأخیر')return 'تأخیر';
 
  return status||'نامشخص';
+}
+
+function openBaleConnect(){
+ const panel=document.getElementById('baleConnectPanel');
+ panel.hidden=!panel.hidden;
+ if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function generateBaleLinkCode(){
+ const target=document.getElementById('baleConnectionResult');
+ target.textContent='در حال ساخت کد اتصال...';
+ try{
+  const response=await fetch(API_BASE+'/bale/link-code',{method:'POST',headers:authHeaders(),body:JSON.stringify({role:'teacher'})});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||data.error||'ساخت کد ناموفق بود');
+  target.innerHTML='<div style="background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:14px;text-align:center"><p>کد یک‌بارمصرف شما:</p><div id="baleCodeValue" dir="ltr" style="font-size:30px;letter-spacing:7px;color:#facc15;font-weight:bold;padding:14px">'+esc(data.code)+'</div><p style="color:#8b949e;font-size:12px">اعتبار کد: ۱۰ دقیقه</p><button class="primary" onclick="copyBaleCode()">📋 کپی کد</button></div>';
+ }catch(error){target.innerHTML='<p style="color:#f85149">'+esc(error.message)+'</p>';}
+}
+async function copyBaleCode(){
+ const code=document.getElementById('baleCodeValue')?.textContent||'';if(!code)return;
+ try{await navigator.clipboard.writeText(code);alert('کد اتصال کپی شد.');}catch{alert('کد اتصال: '+code);}
 }
 
 function logout(){

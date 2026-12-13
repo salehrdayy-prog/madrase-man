@@ -258,7 +258,10 @@ const escapeStr = (s) => String(s ?? "").trim()
 const normalizeUsername = (s) => String(s ?? "").trim().toLowerCase()
   .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
   .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
-const normalizePassword = (s) => String(s ?? "").trim();
+const normalizeDigits = (s) => String(s ?? "")
+  .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+  .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+const normalizePassword = (s) => normalizeDigits(String(s ?? "").normalize("NFC").trim()).toLowerCase();
 
 function safeCompare(a, b) {
   const aBuf = Buffer.from(String(a));
@@ -410,6 +413,33 @@ app.post("/api/daily-assistant/bale-link-code", dailyAssistantAuth, async (req, 
   }
 });
 
+// مسیر مستقل اتصال بله برای پنل مدیر و معلم؛ امکانات دستیار ربات بدون تغییر باقی می‌ماند.
+app.post("/api/bale/link-code", dailyAssistantAuth, async (req, res) => {
+  try {
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    const requestedRole = String(req.body?.role || role);
+    if (!["admin", "teacher"].includes(role) || requestedRole !== role) {
+      return res.status(403).json({ success: false, message: "نقش حساب برای این اتصال معتبر نیست." });
+    }
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [userId]);
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+    if (!schoolId) return res.status(400).json({ success: false, message: "اطلاعات مدرسه حساب کامل نیست." });
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+    await pool.query(`UPDATE bale_account_link_codes SET consumed_at=NOW() WHERE school_id=$1 AND user_id=$2 AND role=$3 AND consumed_at IS NULL`, [schoolId, userId, role]);
+    await pool.query(`INSERT INTO bale_account_link_codes (code_hash,school_id,user_id,role,expires_at) VALUES ($1,$2,$3,$4,NOW()+INTERVAL '10 minutes')`, [codeHash, schoolId, userId, role]);
+    return res.json({ success: true, code, expiresInSeconds: 600, message: "کد را تا ۱۰ دقیقه آینده در گفت‌وگوی خصوصی ربات بله ارسال کنید." });
+  } catch (error) {
+    console.error("Standalone Bale link code error:", error);
+    return res.status(500).json({ success: false, message: "ساخت کد اتصال انجام نشد." });
+  }
+});
+
 app.use("/api/daily-assistant", createDailyAssistantRouter({
   pool,
   authMiddleware: dailyAssistantAuth,
@@ -430,11 +460,35 @@ app.use("/api/daily-assistant", createDailyAssistantExtendedRouter({
   })
 }));
 
+async function verifyAndUpgradePassword(table, id, suppliedPassword, existingHash) {
+  if (!["admins", "teachers", "students", "student_accounts"].includes(table)) return false;
+  const raw = String(suppliedPassword ?? "").normalize("NFC").trim();
+  const canonical = normalizePassword(raw);
+  if (!canonical || !existingHash) return false;
+  if (await bcrypt.compare(canonical, existingHash)) return true;
+  // حساب‌های قدیمی: اگر رمز دقیق قبلی درست باشد، هش به قالب بدون حساسیت حروف ارتقا می‌یابد.
+  if (raw !== canonical && await bcrypt.compare(raw, existingHash)) {
+    const upgradedHash = await bcrypt.hash(canonical, 10);
+    const encrypted = encryptPassword(canonical);
+    if (table === "student_accounts") {
+      await pool.query("UPDATE student_accounts SET password=$1,password_encrypted=$2 WHERE id=$3", [upgradedHash, encrypted, id]);
+      await pool.query("UPDATE students SET password=$1,password_encrypted=$2 WHERE account_id=$3", [upgradedHash, encrypted, id]);
+    } else {
+      await pool.query(`UPDATE ${table} SET password=$1,password_encrypted=$2 WHERE id=$3`, [upgradedHash, encrypted, id]);
+      if (table === "students") {
+        await pool.query("UPDATE student_accounts SET password=$1,password_encrypted=$2 WHERE id=(SELECT account_id FROM students WHERE id=$3) AND EXISTS(SELECT 1 FROM students WHERE id=$3 AND account_id IS NOT NULL)", [upgradedHash, encrypted, id]);
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 async function verifyAccountPassword(table, id, password) {
   if (!["admins", "teachers"].includes(table)) return false;
   const result = await pool.query(`SELECT password FROM ${table} WHERE id = $1`, [id]);
   if (!result.rows.length) return false;
-  return bcrypt.compare(password, result.rows[0].password);
+  return verifyAndUpgradePassword(table, id, password, result.rows[0].password);
 }
 
 async function verifyTeacherOwnsClass(teacherId, classId) {
@@ -519,11 +573,12 @@ app.post("/api/setup/admin", async (req, res) => {
 // ورود مدیر
 app.post("/api/login/admin", async (req, res) => {
   const username = normalizeUsername(req.body?.username);
-  const password = normalizePassword(req.body?.password);
+  const rawPassword = String(req.body?.password ?? "").normalize("NFC").trim();
+  const password = normalizePassword(rawPassword);
   const result = await pool.query("SELECT * FROM admins WHERE username = $1", [username]);
   if (!result.rows.length) return res.status(401).json({ ok: false, error: "نام کاربری یا رمز اشتباه" });
   const admin = result.rows[0];
-  if (!(await bcrypt.compare(password, admin.password))) {
+  if (!(await verifyAndUpgradePassword("admins", admin.id, rawPassword, admin.password))) {
     return res.status(401).json({ ok: false, error: "نام کاربری یا رمز اشتباه" });
   }
   if (!admin.subscription_active ||
@@ -552,17 +607,18 @@ app.post("/api/login/admin", async (req, res) => {
 app.post("/api/login/teacher", async (req, res) => {
   const schoolName = escapeStr(req.body?.schoolName);
   const username = normalizeUsername(req.body?.username);
-  const password = normalizePassword(req.body?.password);
+  const rawPassword = String(req.body?.password ?? "").normalize("NFC").trim();
+  const password = normalizePassword(rawPassword);
   const result = await pool.query(`
     SELECT t.*, a.subscription_active, a.subscription_expires_at
     FROM teachers t JOIN admins a ON t.admin_id = a.id
-    WHERE t.username = $1 AND (t.school_name = $2 OR a.school_name = $2)
+    WHERE t.username = $1 AND (LOWER(COALESCE(t.school_name, '')) = LOWER($2) OR LOWER(a.school_name) = LOWER($2))
   `, [username, schoolName]);
   if (!result.rows.length) {
     return res.status(401).json({ ok: false, error: "نام مدرسه، نام کاربری یا رمز اشتباه است" });
   }
   const teacher = result.rows[0];
-  if (!(await bcrypt.compare(password, teacher.password))) {
+  if (!(await verifyAndUpgradePassword("teachers", teacher.id, rawPassword, teacher.password))) {
     return res.status(401).json({ ok: false, error: "نام مدرسه، نام کاربری یا رمز اشتباه است" });
   }
   if (!teacher.subscription_active ||
@@ -586,15 +642,16 @@ app.post("/api/login/teacher", async (req, res) => {
 
 // ورود دانش‌آموز: حساب‌های جدید با کد یکتای دانش‌آموزی؛ حساب‌های قدیمی همچنان با روش قبلی
 app.post("/api/login/student", async (req, res) => {
-  const studentCode = String(req.body?.studentCode || "").trim().toUpperCase();
-  const password = normalizePassword(req.body?.password);
+  const studentCode = normalizeDigits(String(req.body?.studentCode || "").trim()).toUpperCase();
+  const rawPassword = String(req.body?.password ?? "").normalize("NFC").trim();
+  const password = normalizePassword(rawPassword);
   if (studentCode) {
     const result = await pool.query(`SELECT sa.*, g.name AS group_name, a.school_name
       FROM student_accounts sa
       JOIN student_groups g ON g.id=sa.group_id
       JOIN admins a ON a.id=sa.admin_id
       WHERE UPPER(sa.student_code)=UPPER($1)`, [studentCode]);
-    if (!result.rows.length || !(await bcrypt.compare(password, result.rows[0].password))) {
+    if (!result.rows.length || !(await verifyAndUpgradePassword("student_accounts", result.rows[0]?.id, rawPassword, result.rows[0]?.password))) {
       return res.status(401).json({ ok:false, error:"کد دانش‌آموزی یا رمز عبور اشتباه است" });
     }
     const student=result.rows[0];
@@ -609,7 +666,7 @@ app.post("/api/login/student", async (req, res) => {
   const classIds=classResult.rows.map(x=>x.id);
   const studentResult=await pool.query(`SELECT s.* FROM students s WHERE s.class_id=ANY($1::int[]) AND TRIM(s.name)=$2 ORDER BY s.id`,[classIds,name]);
   for(const student of studentResult.rows){
-    if(await bcrypt.compare(password,student.password)){
+    if(await verifyAndUpgradePassword("students", student.id, rawPassword, student.password)){
       const token=signToken({id:student.id,role:"student",name:student.name,classId:student.class_id});
       return res.json({ok:true,token,user:{id:student.id,name:student.name,classId:student.class_id,className,role:"student",mustChangePassword:student.must_change_password}});
     }
@@ -630,7 +687,7 @@ app.post("/api/user/change-password", async (req, res) => {
     return res.status(403).json({ ok: false, error: "دسترسی ندارید" });
   }
 
-  const oldP = normalizePassword(req.body?.oldPassword);
+  const oldP = String(req.body?.oldPassword ?? "").normalize("NFC").trim();
   const newP = normalizePassword(req.body?.newPassword);
   if (!oldP || !newP || newP.length < 6) {
     return res.status(400).json({ ok: false, error: "رمز جدید باید حداقل ۶ کاراکتر باشد" });
@@ -640,13 +697,13 @@ app.post("/api/user/change-password", async (req, res) => {
   if (payload.studentAccountId) {
     const result=await pool.query("SELECT password FROM student_accounts WHERE id=$1",[payload.studentAccountId]);
     if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
-    if(!(await bcrypt.compare(oldP,result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
+    if(!(await verifyAndUpgradePassword("student_accounts", payload.studentAccountId, oldP, result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
     await pool.query(`UPDATE student_accounts SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,payload.studentAccountId]);
     await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE account_id=$3`,[hashed,encrypted,payload.studentAccountId]);
   } else {
     const result=await pool.query("SELECT password FROM students WHERE id=$1",[payload.id]);
     if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
-    if(!(await bcrypt.compare(oldP,result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
+    if(!(await verifyAndUpgradePassword("students", payload.id, oldP, result.rows[0].password)))return res.status(401).json({ok:false,error:"رمز فعلی اشتباه است"});
     await pool.query(`UPDATE students SET password=$1,password_encrypted=$2,must_change_password=false,password_last_changed=NOW() WHERE id=$3`,[hashed,encrypted,payload.id]);
   }
   res.json({ ok: true, message: "رمز با موفقیت تغییر یافت" });
@@ -663,7 +720,7 @@ app.get("/api/admin/teachers", authMiddleware("admin"), checkAdminSubscription, 
 });
 
 app.post("/api/admin/verify-view-password", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
-  const adminPassword = normalizePassword(req.body?.adminPassword);
+  const adminPassword = String(req.body?.adminPassword ?? "").normalize("NFC").trim();
   const match = await verifyAccountPassword("admins", req.user.id, adminPassword);
   if (!match) return res.status(401).json({ ok: false, error: "رمز عبور مدیر اشتباه است" });
   res.json({ ok: true });
@@ -671,7 +728,7 @@ app.post("/api/admin/verify-view-password", authMiddleware("admin"), checkAdminS
 
 // دریافت رمز معلم با تأیید مجدد رمز مدیر
 app.post("/api/admin/teachers/:id/password", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
-  const adminPassword = normalizePassword(req.body?.adminPassword);
+  const adminPassword = String(req.body?.adminPassword ?? "").normalize("NFC").trim();
   if (!(await verifyAccountPassword("admins", req.user.id, adminPassword))) {
     return res.status(401).json({ ok: false, error: "رمز عبور مدیر اشتباه است" });
   }
@@ -689,7 +746,7 @@ app.post("/api/admin/teachers/:id/password", authMiddleware("admin"), checkAdmin
 
 // دریافت رمز دانش‌آموز توسط مدیر همان مدرسه
 app.post("/api/admin/students/:id/password", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
-  const adminPassword = normalizePassword(req.body?.adminPassword);
+  const adminPassword = String(req.body?.adminPassword ?? "").normalize("NFC").trim();
   if (!(await verifyAccountPassword("admins", req.user.id, adminPassword))) {
     return res.status(401).json({ ok: false, error: "رمز عبور مدیر اشتباه است" });
   }
@@ -758,7 +815,7 @@ app.post("/api/admin/student-groups/:id/students", authMiddleware("admin"), chec
         studentCode=null;
       }
       if(!studentCode)throw new Error("ساخت کد یکتای دانش‌آموز ممکن نشد");
-      const tempPassword=crypto.randomBytes(4).toString("hex").toUpperCase();
+      const tempPassword=normalizePassword(crypto.randomBytes(4).toString("hex").toUpperCase());
       const hashed=await bcrypt.hash(tempPassword,10);
       const encrypted=encryptPassword(tempPassword);
       const result=await client.query(`INSERT INTO student_accounts(admin_id,group_id,student_code,name,password,password_encrypted,must_change_password,password_last_changed)
@@ -778,7 +835,7 @@ app.post("/api/admin/student-groups/:id/students", authMiddleware("admin"), chec
   finally{client.release();}
 });
 app.post("/api/admin/student-accounts/:id/password", authMiddleware("admin"), checkAdminSubscription, async (req,res)=>{
-  const adminPassword=normalizePassword(req.body?.adminPassword);
+  const adminPassword=String(req.body?.adminPassword ?? "").normalize("NFC").trim();
   if(!(await verifyAccountPassword("admins",req.user.id,adminPassword)))return res.status(401).json({ok:false,error:"رمز عبور مدیر اشتباه است"});
   const result=await pool.query("SELECT password_encrypted FROM student_accounts WHERE id=$1 AND admin_id=$2",[req.params.id,req.user.id]);
   if(!result.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد"});
@@ -820,13 +877,31 @@ app.post("/api/admin/teachers", authMiddleware("admin"), checkAdminSubscription,
   res.json({ ok: true, teacher: result.rows[0] });
 });
 
+// ویرایش اطلاعات پایه معلم از صفحه مستقل لیست معلمان
+app.put("/api/admin/teachers/:id", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
+  const teacherId = Number(req.params.id);
+  const username = normalizeUsername(req.body?.username);
+  const schoolName = escapeStr(req.body?.schoolName);
+  if (!Number.isInteger(teacherId) || teacherId <= 0 || !username) {
+    return res.status(400).json({ ok: false, error: "شناسه و نام کاربری معتبر الزامی است." });
+  }
+  const duplicate = await pool.query("SELECT id FROM teachers WHERE admin_id=$1 AND username=$2 AND id<>$3", [req.user.id, username, teacherId]);
+  if (duplicate.rows.length) return res.status(409).json({ ok: false, error: "این نام کاربری برای معلم دیگری ثبت شده است." });
+  const updated = await pool.query(
+    "UPDATE teachers SET username=$1, school_name=$2 WHERE id=$3 AND admin_id=$4 RETURNING id,username,school_name",
+    [username, schoolName || null, teacherId, req.user.id]
+  );
+  if (!updated.rows.length) return res.status(404).json({ ok: false, error: "معلم پیدا نشد." });
+  return res.json({ ok: true, teacher: updated.rows[0] });
+});
+
 // بازنشانی رمز معلم توسط مدیر
 app.post("/api/admin/teachers/:id/reset-password", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
-  const adminPassword = normalizePassword(req.body?.adminPassword);
+  const adminPassword = String(req.body?.adminPassword ?? "").normalize("NFC").trim();
   if (!(await verifyAccountPassword("admins", req.user.id, adminPassword))) {
     return res.status(401).json({ ok: false, error: "رمز عبور مدیر اشتباه است" });
   }
-  const newPassword = normalizePassword(req.body?.newPassword) || crypto.randomBytes(5).toString("hex").toUpperCase();
+  const newPassword = normalizePassword(req.body?.newPassword) || normalizePassword(crypto.randomBytes(5).toString("hex").toUpperCase());
   if (newPassword.length < 6) return res.status(400).json({ ok: false, error: "رمز باید حداقل ۶ کاراکتر باشد" });
   const hashed = await bcrypt.hash(newPassword, 10);
   const encrypted = encryptPassword(newPassword);
@@ -939,7 +1014,7 @@ app.get("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTea
 
 // مشاهده رمز دانش‌آموز توسط معلم همان کلاس با تأیید رمز معلم
 app.post("/api/teacher/students/:id/password", authMiddleware("teacher"), checkTeacherSubscription, async (req, res) => {
-  const teacherPassword = normalizePassword(req.body?.teacherPassword);
+  const teacherPassword = String(req.body?.teacherPassword ?? "").normalize("NFC").trim();
   if (!(await verifyAccountPassword("teachers", req.user.id, teacherPassword))) {
     return res.status(401).json({ ok: false, error: "رمز عبور معلم اشتباه است" });
   }
@@ -969,7 +1044,7 @@ app.post("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTe
 
   const created = [];
   for (const name of names) {
-    const tempPassword = crypto.randomBytes(4).toString("hex").toUpperCase();
+    const tempPassword = normalizePassword(crypto.randomBytes(4).toString("hex").toUpperCase());
     const hashed = await bcrypt.hash(tempPassword, 10);
     const encrypted = encryptPassword(tempPassword);
     const result = await pool.query(
@@ -984,7 +1059,7 @@ app.post("/api/teacher/classes/:id/students", authMiddleware("teacher"), checkTe
 });
 
 app.post("/api/teacher/reset-student-password/:id", authMiddleware("teacher"), checkTeacherSubscription, async (req,res)=>{
-  const tempPassword=crypto.randomBytes(4).toString("hex").toUpperCase();
+  const tempPassword=normalizePassword(crypto.randomBytes(4).toString("hex").toUpperCase());
   const hashed=await bcrypt.hash(tempPassword,10);const encrypted=encryptPassword(tempPassword);
   const membership=await pool.query(`SELECT s.id,s.account_id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=$1 AND c.teacher_id=$2`,[req.params.id,req.user.id]);
   if(!membership.rows.length)return res.status(404).json({ok:false,error:"دانش‌آموز پیدا نشد یا متعلق به کلاس شما نیست"});
@@ -1358,7 +1433,7 @@ app.get("/set-admin-password", (req, res) => {
 // ثبت رمز مدیر با توکن تصادفی هش‌شده، زمان‌دار و یک‌بارمصرف.
 app.post("/api/auth/admin-password-setup", async (req, res) => {
   const rawToken = String(req.body?.token || "").trim();
-  const password = String(req.body?.password || "");
+  const password = normalizePassword(req.body?.password);
   if (!/^[a-f0-9]{64}$/i.test(rawToken)) {
     return res.status(400).json({ ok: false, error: "لینک تعیین رمز معتبر نیست." });
   }
