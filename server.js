@@ -335,12 +335,22 @@ function authMiddleware(requiredRole) {
 function dailyAssistantAuth(req, res, next) {
   return authMiddleware()(req, res, async () => {
     try {
-      // تکمیل schoolId برای توکن‌های قدیمی صادرشده پیش از افزودن این فیلد
-      if (!req.user.schoolId && req.user.role === "admin") {
+      // schoolId همیشه از پایگاه داده/شناسه مدیر جاری تعیین می‌شود تا توکن قدیمی
+      // نتواند پس از جابه‌جایی حساب معلم، دسترسی مدرسه قبلی را حفظ کند.
+      if (req.user?.role === "admin") {
         req.user.schoolId = String(req.user.id);
-      } else if (!req.user.schoolId && req.user.role === "teacher") {
-        const school = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [req.user.id]);
-        if (school.rows[0]?.admin_id) req.user.schoolId = String(school.rows[0].admin_id);
+      } else if (req.user?.role === "teacher") {
+        const teacher = await pool.query(
+          "SELECT admin_id, COALESCE(is_active, TRUE) AS is_active FROM teachers WHERE id=$1",
+          [req.user.id]
+        );
+        if (!teacher.rows.length || !teacher.rows[0].admin_id) {
+          return res.status(401).json({ success: false, message: "حساب معلم معتبر نیست یا به مدرسه‌ای متصل نیست." });
+        }
+        if (!teacher.rows[0].is_active) {
+          return res.status(403).json({ success: false, message: "حساب معلم توسط مدیر مدرسه غیرفعال شده است." });
+        }
+        req.user.schoolId = String(teacher.rows[0].admin_id);
       }
     } catch (error) {
       console.error("Daily assistant school lookup error:", error);
