@@ -9,6 +9,17 @@ function normalizeRole(role) {
   return String(role || "").toLowerCase().trim();
 }
 
+function todayInTehran() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function validateActor(actor) {
   const role = normalizeRole(actor?.role);
 
@@ -158,7 +169,7 @@ export async function createDailyTask(pool, actorInput, data) {
   const actor = validateActor(actorInput);
   const title = cleanText(data?.title, 180);
   const description = cleanText(data?.description, 2000);
-  const dueDate = data?.dueDate || new Date().toISOString().slice(0, 10);
+  const dueDate = data?.dueDate || todayInTehran();
 
   if (!title) throw new Error("عنوان وظیفه الزامی است.");
 
@@ -214,7 +225,7 @@ export async function createDailyTask(pool, actorInput, data) {
 
 export async function getDailyTasks(pool, actorInput, options = {}) {
   const actor = validateActor(actorInput);
-  const date = options.date || new Date().toISOString().slice(0, 10);
+  const date = options.date || todayInTehran();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
     throw new Error("تاریخ وظیفه معتبر نیست.");
   }
@@ -497,7 +508,7 @@ export async function getDailyDashboard(pool, actorInput) {
 
   return {
     role: actor.role,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayInTehran(),
     tasks: tasks.rows[0],
     activities: activities.rows[0],
     notifications: notifications.rows[0]
@@ -633,7 +644,7 @@ export async function getSchoolDailySummary(pool, actorInput) {
   ]);
 
   return {
-    date: new Date().toISOString().slice(0, 10),
+    date: todayInTehran(),
     tasks: tasks.rows[0],
     activities: activities.rows,
     unreadNotifications: notifications.rows[0].unread
