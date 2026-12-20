@@ -560,11 +560,20 @@ async function getBaleLinkedActors(pool, baleUserId) {
     `SELECT school_id AS "schoolId", user_id AS "userId", role
        FROM bale_account_links
       WHERE bale_user_id=$1
-        AND (role='admin' OR EXISTS (
-          SELECT 1 FROM teachers t
-          WHERE t.id::text = bale_account_links.user_id
-            AND COALESCE(t.is_active, TRUE)=TRUE
-        ))
+        AND (
+          (role='admin' AND EXISTS (
+            SELECT 1 FROM admins a
+             WHERE a.id::text = bale_account_links.user_id
+               AND a.id = bale_account_links.school_id
+          ))
+          OR
+          (role='teacher' AND EXISTS (
+            SELECT 1 FROM teachers t
+             WHERE t.id::text = bale_account_links.user_id
+               AND t.admin_id = bale_account_links.school_id
+               AND COALESCE(t.is_active, TRUE)=TRUE
+          ))
+        )
       ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
     [String(baleUserId)]
   );
@@ -3388,8 +3397,8 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
     let accountCheck;
     if (linkCode.role === "admin") {
       accountCheck = await client.query(
-        "SELECT id FROM admins WHERE id = $1",
-        [linkCode.user_id]
+        "SELECT id FROM admins WHERE id = $1 AND id = $2",
+        [linkCode.user_id, linkCode.school_id]
       );
     } else {
       accountCheck = await client.query(
