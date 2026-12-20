@@ -3340,6 +3340,17 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
+  // کد اتصال یک‌بارمصرف است و نباید در گروه یا گفت‌وگوی عمومی ارسال شود.
+  // در غیر این صورت اعضای گروه می‌توانند کد را ببینند و به‌جای صاحب حساب استفاده کنند.
+  if (message?.chat?.type !== "private") {
+    await sendMessage(
+      token,
+      message?.chat?.id,
+      "🔒 برای امنیت حساب، کد اتصال را فقط در گفت‌وگوی خصوصی خود با ربات بله ارسال کنید."
+    );
+    return true;
+  }
+
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   const client = await pool.connect();
   let linkedAccount = null;
