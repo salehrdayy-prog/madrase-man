@@ -516,8 +516,9 @@ app.delete("/api/bale/link", dailyAssistantAuth, async (req, res) => {
       [baleUserId, schoolId, userId, role]
     );
     await client.query(
-      `UPDATE bale_notifications SET status='cancelled'
-        WHERE school_id=$1 AND user_id=$2 AND role=$3 AND status='pending'`,
+      `UPDATE bale_notifications SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
       [schoolId, userId, role]
     );
     await client.query(
