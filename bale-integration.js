@@ -737,7 +737,7 @@ async function showDailySettings(pool, token, userId, actor) {
 async function showDailyAnnouncements(pool, token, userId, actor) {
   const notifications = await getNotifications(pool, actor, { limit: 15 });
   const lines = notifications.map(item =>
-    `${item.read_at ? "📖" : "🔔"} #${item.id} ${item.title}\n${item.message}`
+    `${item.read_at ? "📖 خوانده‌شده" : "🔔 خوانده‌نشده"} #${item.id} ${item.title}\n${item.message}${item.read_at ? "" : `\nبرای ثبت مطالعه: /daily_read_${item.id}`}`
   );
   const keyboard = actor.role === "admin"
     ? { keyboard: [[{ text: BUTTONS.DAILY_SEND_ANNOUNCEMENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
@@ -1019,6 +1019,14 @@ async function handleDailyAssistantMenu(pool, token, userId, actor, text, messag
     const updated = await updateAttendanceReminderSettings(pool, actor, { enabled: !settings.enabled, reminderTime: String(settings.reminder_time).slice(0,5), weekdays: settings.weekdays });
     return sendMessage(token, userId, `✅ یادآور حضور و غیاب ${updated.enabled ? "روشن" : "خاموش"} شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
   }
+  const readMatch = text.match(/^\/daily_read_(\d+)$/);
+  if (readMatch) {
+    const notification = await markNotificationRead(pool, actor, Number(readMatch[1]));
+    return sendMessage(token, userId,
+      `✅ اعلان «${notification.title}» به‌عنوان خوانده‌شده ثبت شد.`,
+      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
+  }
+
   const doneMatch = text.match(/^\/daily_done_(\d+)$/);
   if (doneMatch) {
     const task = await completeDailyTask(pool, actor, Number(doneMatch[1]));
@@ -3578,7 +3586,7 @@ async function handleMessage(pool, config, update, message) {
         // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
       } else {
         const linkedActor = await getActiveBaleActor(pool, userId, linkedActors);
-        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
+        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/daily_read_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
           try {
             return await handleDailyAssistantMenu(pool, config.token, userId, linkedActor, text, message, existingState);
           } catch (error) {
