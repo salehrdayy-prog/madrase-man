@@ -32,6 +32,17 @@ function textOf(value, max = 500) {
   return String(value ?? "").trim().slice(0, max);
 }
 
+function todayInTehran() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function dateOf(value, fallback) {
   const valueText = String(value || fallback || "").slice(0, 10);
   if (!DATE_RE.test(valueText)) {
@@ -53,12 +64,12 @@ function rangeOf(period, from, to, referenceDate) {
     throw Object.assign(new Error("بازه گزارش معتبر نیست."), { status: 400 });
   }
   if (from || to) {
-    const start = dateOf(from, referenceDate || new Date().toISOString().slice(0, 10));
+    const start = dateOf(from, referenceDate || todayInTehran());
     const end = dateOf(to, start);
     if (end < start) throw Object.assign(new Error("تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد."), { status: 400 });
     return { from: start, to: end };
   }
-  const reference = new Date(`${dateOf(referenceDate, new Date().toISOString().slice(0, 10))}T12:00:00.000Z`);
+  const reference = new Date(`${dateOf(referenceDate, todayInTehran())}T12:00:00.000Z`);
   const start = new Date(reference);
   const end = new Date(reference);
   if (period === "weekly") {
@@ -312,7 +323,7 @@ export async function getCalendarEvents(pool, actorInput, options = {}) {
   const actor = actorOf(actorInput);
   // تقویم فقط از امروز به بعد را نشان می‌دهد؛ تاریخ گذشته حتی اگر از سمت
   // رابط یا ربات ارسال شود، به ابتدای بازه امروز محدود می‌شود.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTehran();
   const requestedFrom = dateOf(options.from, today);
   const from = requestedFrom < today ? today : requestedFrom;
   const to = dateOf(options.to, "2099-12-31");
@@ -487,7 +498,10 @@ export async function queueCalendarEventReminders(pool) {
       RETURNING id
     ), updated AS (
       UPDATE bale_school_calendar e SET reminder_queued_at=NOW()
-       FROM due d WHERE e.id=d.id RETURNING e.id
+       FROM due d
+      WHERE e.id=d.id
+        AND EXISTS (SELECT 1 FROM recipients r WHERE r.event_id=e.id)
+      RETURNING e.id
     )
     SELECT COUNT(*)::int AS queued FROM notified
   `);
@@ -607,7 +621,7 @@ export async function getTeacherPerformanceReport(pool, actorInput, options = {}
 
 export async function getDailyWorkspace(pool, actorInput, options = {}) {
   const actor = actorOf(actorInput);
-  const date = dateOf(options.date, new Date().toISOString().slice(0, 10));
+  const date = dateOf(options.date, todayInTehran());
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
   const [schedule, calendar, tasks, attendance, dueAssignments] = await Promise.all([
     getClassSchedule(pool, actor, { weekday }),
@@ -686,7 +700,7 @@ export async function getTeamTasks(pool, actorInput, options = {}) {
 
 export async function getSmartDailySummary(pool, actorInput, options = {}) {
   const actor = actorOf(actorInput);
-  const date = dateOf(options.date, new Date().toISOString().slice(0, 10));
+  const date = dateOf(options.date, todayInTehran());
   const workspace = await getDailyWorkspace(pool, actor, { date });
   const report = await getSchoolReport(pool, actor, { period: "daily", from: date, to: date });
   const insights = [];
