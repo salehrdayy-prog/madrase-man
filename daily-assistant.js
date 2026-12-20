@@ -361,6 +361,7 @@ export async function recordDailyActivity(pool, actorInput, data) {
 
 export async function getDailyActivity(pool, actorInput, options = {}) {
   const actor = validateActor(actorInput);
+  const date = todayInTehran();
   const limit = Math.min(Math.max(Number(options.limit) || 30, 1), 100);
 
   const result = await pool.query(
@@ -369,10 +370,11 @@ export async function getDailyActivity(pool, actorInput, options = {}) {
       WHERE school_id = $1
         AND user_id = $2
         AND role = $3
-        AND created_at >= CURRENT_DATE
+        AND created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Tehran')
+        AND created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran')
       ORDER BY created_at DESC
-      LIMIT $4`,
-    [actor.schoolId, actor.userId, actor.role, limit]
+      LIMIT $5`,
+    [actor.schoolId, actor.userId, actor.role, date, limit]
   );
 
   return result.rows;
@@ -469,6 +471,7 @@ export async function markNotificationRead(pool, actorInput, notificationId) {
 
 export async function getDailyDashboard(pool, actorInput) {
   const actor = validateActor(actorInput);
+  const date = todayInTehran();
 
   const [tasks, activities, notifications] = await Promise.all([
     pool.query(
@@ -480,8 +483,8 @@ export async function getDailyDashboard(pool, actorInput) {
        WHERE school_id = $1
          AND user_id = $2
          AND role = $3
-         AND due_date = CURRENT_DATE`,
-      [actor.schoolId, actor.userId, actor.role]
+         AND due_date = $4::date`,
+      [actor.schoolId, actor.userId, actor.role, date]
     ),
 
     pool.query(
@@ -490,7 +493,8 @@ export async function getDailyDashboard(pool, actorInput) {
        WHERE school_id = $1
          AND user_id = $2
          AND role = $3
-         AND created_at >= CURRENT_DATE`,
+         AND created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Tehran')
+         AND created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran')`,
       [actor.schoolId, actor.userId, actor.role]
     ),
 
@@ -608,6 +612,7 @@ export async function updateUserPreferences(pool, actorInput, data) {
 
 export async function getSchoolDailySummary(pool, actorInput) {
   const actor = validateActor(actorInput);
+  const date = todayInTehran();
 
   if (actor.role !== "admin") {
     throw new Error("این گزارش فقط برای مدیر مدرسه قابل مشاهده است.");
@@ -619,15 +624,16 @@ export async function getSchoolDailySummary(pool, actorInput) {
          COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
          COUNT(*) FILTER (WHERE status = 'completed')::int AS completed
        FROM bale_daily_tasks
-       WHERE school_id = $1 AND due_date = CURRENT_DATE`,
-      [actor.schoolId]
+       WHERE school_id = $1 AND due_date = $2::date`,
+      [actor.schoolId, date]
     ),
 
     pool.query(
       `SELECT role, activity_type, COUNT(*)::int AS total
        FROM bale_daily_activity
        WHERE school_id = $1
-         AND created_at >= CURRENT_DATE
+         AND created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Tehran')
+         AND created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran')
        GROUP BY role, activity_type
        ORDER BY role, activity_type`,
       [actor.schoolId]
