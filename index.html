@@ -55,6 +55,34 @@
         .subscription-cta { display: block; width: 100%; margin: 0 0 18px; padding: 13px 16px; border: 2px solid #d29922; border-radius: 10px; background: linear-gradient(135deg, #9e6b12, #d29922); color: #fff; text-align: center; text-decoration: none; font-size: 15px; font-weight: bold; box-shadow: 0 4px 14px rgba(210, 153, 34, 0.18); }
         .subscription-cta:focus-visible { outline: 3px solid #58a6ff; outline-offset: 3px; }
         .subscription-note { color: #8b949e; text-align: center; font-size: 11px; margin: -10px 0 16px; line-height: 1.7; }
+        .help-chat-overlay { position:fixed; inset:0; z-index:2000; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(1,4,9,.88); }
+        .help-chat-overlay.show { display:flex; }
+        .help-chat-panel { width:100%; max-width:760px; max-height:min(88vh,820px); overflow:auto; background:#161b22; border:1px solid #30363d; border-radius:16px; box-shadow:0 18px 60px rgba(0,0,0,.45); }
+        .help-chat-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:15px 18px; background:#161b22; border-bottom:1px solid #30363d; }
+        .help-chat-head h2 { color:#58a6ff; font-size:17px; }
+        .help-chat-close { width:auto; margin:0; padding:7px 12px; background:#30363d; border:1px solid #484f58; }
+        .help-chat-body { padding:18px; }
+        .help-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+        .help-tab { width:auto; margin:0; padding:9px 13px; background:#21262d; border:1px solid #484f58; color:#c9d1d9; font-size:13px; }
+        .help-tab.active { background:#12345a; border-color:#1f6feb; color:#79c0ff; }
+        .help-section { display:none; line-height:2; color:#c9d1d9; font-size:13px; }
+        .help-section.active { display:block; }
+        .help-section h3 { color:#d29922; margin:12px 0 5px; font-size:14px; }
+        .help-section ul { padding-right:20px; }
+        .help-section li { margin:4px 0; }
+        .help-note { padding:10px 12px; border:1px solid #30363d; border-radius:9px; color:#8b949e; background:#0d1117; margin-top:12px; }
+        .chat-status { padding:9px 11px; margin-bottom:12px; border-radius:8px; background:#0d1117; border:1px solid #30363d; color:#d29922; font-size:12px; line-height:1.8; }
+        .chat-messages { display:flex; flex-direction:column; gap:10px; min-height:180px; max-height:360px; overflow:auto; padding:12px; background:#0d1117; border:1px solid #30363d; border-radius:10px; }
+        .chat-message { max-width:92%; padding:10px 12px; border-radius:10px; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+        .chat-message.bot { align-self:flex-start; background:#21262d; border:1px solid #30363d; color:#c9d1d9; }
+        .chat-message.user { align-self:flex-end; background:#12345a; border:1px solid #1f6feb; color:#fff; }
+        .chat-compose { display:flex; gap:8px; margin-top:10px; }
+        .chat-compose input { flex:1; min-width:0; }
+        .chat-compose button { width:auto; min-width:90px; margin:0; background:#238636; }
+        .chat-suggestions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+        .chat-suggestions button { width:auto; margin:0; padding:7px 10px; background:#21262d; border:1px solid #484f58; color:#c9d1d9; font-size:11px; }
+        @media(max-width:520px) { .help-chat-overlay { padding:8px; } .help-chat-panel { max-height:94vh; } .help-chat-body { padding:12px; } .chat-compose button { min-width:76px; } }
+
     </style>
 </head>
 <body>
@@ -71,8 +99,97 @@
 
     <div class="container" id="step1">
         <div style="display:flex; gap:8px; justify-content:center; margin:15px 0;">
-            <button class="top-guide-btn" onclick="alert('راهنما')">📖 راهنما</button>
-            <button class="top-guide-btn" onclick="alert('چت‌بات')" style="background:#d29922;">💬 دستیار</button>
+            <button class="top-guide-btn" type="button" onclick="openHelp()">📖 راهنما</button>
+            <button class="top-guide-btn" type="button" onclick="openChatAssistant()" style="background:#d29922;">💬 دستیار</button>
+        </div>
+
+
+        <div class="help-chat-overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle" onclick="if(event.target===this)closeHelp()">
+            <section class="help-chat-panel">
+                <header class="help-chat-head"><h2 id="helpTitle">📖 راهنمای سامانه مدیریت مدرسه</h2><button class="help-chat-close" type="button" onclick="closeHelp()">بستن ✕</button></header>
+                <div class="help-chat-body">
+                    <div class="help-tabs" role="tablist" aria-label="راهنمای نقش‌ها">
+                        <button class="help-tab active" type="button" data-help-tab="general" onclick="selectHelpTab('general')">راهنمای کلی</button>
+                        <button class="help-tab" type="button" data-help-tab="admin" onclick="selectHelpTab('admin')">مدیر</button>
+                        <button class="help-tab" type="button" data-help-tab="teacher" onclick="selectHelpTab('teacher')">معلم</button>
+                        <button class="help-tab" type="button" data-help-tab="student" onclick="selectHelpTab('student')">دانش‌آموز</button>
+                    </div>
+                    <div class="help-section active" data-help-section="general">
+                        <h3>شروع کار با سامانه</h3>
+                        <ul>
+                            <li>ابتدا نقش خود را در صفحه ورود انتخاب کنید.</li>
+                            <li>اطلاعات ورود را مطابق نقشی که انتخاب کرده‌اید وارد کنید؛ اطلاعات ورود مدیر، معلم و دانش‌آموز یکسان نیست.</li>
+                            <li>اگر ورود انجام نشد، نقش انتخاب‌شده، نام کاربری یا کد دانش‌آموزی، رمز عبور و اتصال اینترنت را بررسی کنید.</li>
+                            <li>برای خروج از حساب، از دکمه خروج داخل پنل خود استفاده کنید.</li>
+                        </ul>
+                        <h3>نکات امنیتی</h3>
+                        <ul>
+                            <li>رمز عبور خود را در اختیار دیگران قرار ندهید.</li>
+                            <li>پس از استفاده از دستگاه مشترک، از حساب خارج شوید.</li>
+                            <li>اطلاعات و نمرات را فقط از مسیرهای مجاز سامانه پیگیری کنید.</li>
+                        </ul>
+                        <div class="help-note">این راهنما بر اساس امکانات موجود در نسخه فعلی تهیه شده است؛ ممکن است بعضی امکانات در همه نقش‌ها نمایش داده نشوند.</div>
+                    </div>
+                    <div class="help-section" data-help-section="admin">
+                        <h3>ورود مدیر</h3>
+                        <ul>
+                            <li>گزینه «مدیر» را انتخاب و نام کاربری و رمز عبور مدیر را وارد کنید.</li>
+                            <li>برای دریافت راهنمای ساخت یا دریافت رمز مدیر، از دکمه «دریافت رمز عبور مدیر» و ربات رسمی بله استفاده کنید.</li>
+                        </ul>
+                        <h3>مدیریت مدرسه</h3>
+                        <ul>
+                            <li>پس از ورود، بخش‌های قابل دسترس پنل را برای مدیریت اطلاعات مدرسه بررسی کنید.</li>
+                            <li>برای افزودن یا ویرایش اطلاعات، پیش از ثبت نهایی، نام‌ها و داده‌ها را بازبینی کنید.</li>
+                            <li>اطلاعات ورود معلمان و دانش‌آموزان را محرمانه نگه دارید.</li>
+                        </ul>
+                    </div>
+                    <div class="help-section" data-help-section="teacher">
+                        <h3>ورود معلم</h3>
+                        <ul>
+                            <li>گزینه «معلم» را انتخاب کنید.</li>
+                            <li>نام مدرسه، نام کاربری معلم و رمز عبور را وارد کنید.</li>
+                            <li>اگر حساب معلم ندارید یا اطلاعات ورودتان را نمی‌دانید، با مدیر مدرسه هماهنگ کنید.</li>
+                        </ul>
+                        <h3>کلاس و اطلاعات آموزشی</h3>
+                        <ul>
+                            <li>از فهرست کلاس‌های خود، کلاس موردنظر را انتخاب کنید.</li>
+                            <li>برای ثبت نمره یا حضور و غیاب، کلاس و دانش‌آموز درست را بررسی کنید.</li>
+                            <li>پیش از ذخیره اطلاعات آموزشی، مقادیر واردشده را دوباره کنترل کنید.</li>
+                        </ul>
+                    </div>
+                    <div class="help-section" data-help-section="student">
+                        <h3>ورود دانش‌آموز</h3>
+                        <ul>
+                            <li>گزینه «دانش‌آموز» را انتخاب و کد دانش‌آموزی و رمز عبور را وارد کنید.</li>
+                            <li>اگر حساب شما از روش ورود قدیمی استفاده می‌کند، گزینه «ورود با اطلاعات حساب قدیمی» را فعال و نام کلاس و نام خود را مطابق اطلاعات ثبت‌شده وارد کنید.</li>
+                            <li>پس از ورود می‌توانید کلاس‌ها، نمرات و آمار حضور و غیاب نمایش‌داده‌شده در حساب خود را ببینید.</li>
+                            <li>برای تغییر رمز، از دکمه «تغییر رمز» در پنل دانش‌آموز استفاده کنید.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="help-chat-overlay" id="chatOverlay" role="dialog" aria-modal="true" aria-labelledby="chatTitle" onclick="if(event.target===this)closeChatAssistant()">
+            <section class="help-chat-panel">
+                <header class="help-chat-head"><h2 id="chatTitle">💬 دستیار راهنمای سامانه</h2><button class="help-chat-close" type="button" onclick="closeChatAssistant()">بستن ✕</button></header>
+                <div class="help-chat-body">
+                    <div class="chat-status">این نسخه به پرسش‌های پرتکرار درباره ورود و امکانات شناخته‌شده سامانه پاسخ می‌دهد. پاسخ‌گویی مولد هوش مصنوعی و اجرای عملیات هنوز به سرویس امن هوش مصنوعی متصل نشده است.</div>
+                    <div class="chat-messages" id="chatMessages" aria-live="polite">
+                        <div class="chat-message bot">سلام! من دستیار راهنمای سامانه هستم. درباره ورود، رمز عبور، پنل مدیر، معلم یا دانش‌آموز سؤال بپرسید.</div>
+                    </div>
+                    <div class="chat-suggestions">
+                        <button type="button" onclick="askSuggestedQuestion('چطور وارد سامانه شوم؟')">روش ورود</button>
+                        <button type="button" onclick="askSuggestedQuestion('رمزم را فراموش کرده‌ام، چه کار کنم؟')">فراموشی رمز</button>
+                        <button type="button" onclick="askSuggestedQuestion('چطور نمراتم را ببینم؟')">مشاهده نمرات</button>
+                        <button type="button" onclick="askSuggestedQuestion('چطور حضور و غیاب را ثبت کنم؟')">حضور و غیاب</button>
+                    </div>
+                    <form class="chat-compose" onsubmit="sendAssistantQuestion(event)">
+                        <input id="chatInput" type="text" maxlength="500" autocomplete="off" placeholder="سؤال خود را بنویسید…" aria-label="متن سؤال">
+                        <button type="submit">ارسال</button>
+                    </form>
+                </div>
+            </section>
         </div>
 
         <h1 id="mainTitle">🏫 سامانه هوشمند</h1>
@@ -188,6 +305,75 @@
         let pressTimer = null;
         const HOLD_TIME = 2500;
         let ownerSecretCache = null;
+
+
+        function openHelp() {
+            document.getElementById('helpOverlay').classList.add('show');
+            document.body.style.overflow = 'hidden';
+            selectHelpTab(currentRole === 'admin' || currentRole === 'teacher' || currentRole === 'student' ? currentRole : 'general');
+        }
+        function closeHelp() {
+            document.getElementById('helpOverlay').classList.remove('show');
+            document.body.style.overflow = '';
+        }
+        function selectHelpTab(tab) {
+            document.querySelectorAll('[data-help-tab]').forEach(el => el.classList.toggle('active', el.dataset.helpTab === tab));
+            document.querySelectorAll('[data-help-section]').forEach(el => el.classList.toggle('active', el.dataset.helpSection === tab));
+        }
+        function openChatAssistant() {
+            document.getElementById('chatOverlay').classList.add('show');
+            document.body.style.overflow = 'hidden';
+            setTimeout(() => document.getElementById('chatInput')?.focus(), 50);
+        }
+        function closeChatAssistant() {
+            document.getElementById('chatOverlay').classList.remove('show');
+            document.body.style.overflow = '';
+        }
+        function addChatMessage(text, role) {
+            const box = document.getElementById('chatMessages');
+            const item = document.createElement('div');
+            item.className = 'chat-message ' + role;
+            item.textContent = text;
+            box.appendChild(item);
+            box.scrollTop = box.scrollHeight;
+        }
+        function getAssistantAnswer(question) {
+            const q = String(question || '').toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک');
+            if (/سلام|درود|خسته نباشید/.test(q)) return 'سلام! خوش آمدید. سؤال خود را درباره کار با سامانه بپرسید.';
+            if (/وارد|ورود|لاگین|login/.test(q)) return 'در صفحه ورود ابتدا نقش درست را انتخاب کنید. مدیر: نام کاربری و رمز؛ معلم: نام مدرسه، نام کاربری و رمز؛ دانش‌آموز: کد دانش‌آموزی و رمز. سپس روی «ورود به داشبورد» بزنید.';
+            if (/فراموش|یادم رفته|بازیابی|رمز/.test(q)) return 'برای دریافت یا پیگیری رمز مدیر از دکمه «دریافت رمز عبور مدیر» و ربات رسمی بله استفاده کنید. معلم باید برای دریافت یا بازنشانی اطلاعات حساب با مدیر مدرسه هماهنگ کند. دانش‌آموز نیز در صورت نداشتن رمز معتبر باید از معلم یا مدیر مدرسه کمک بگیرد.';
+            if (/مدرسه|نام مدرسه/.test(q) && /معلم|ورود/.test(q)) return 'در ورود معلم، نام مدرسه را دقیقاً مطابق نام ثبت‌شده توسط مدیر وارد کنید؛ سپس نام کاربری و رمز عبور معلم را بنویسید.';
+            if (/نمره|معدل|کارنامه/.test(q)) return 'دانش‌آموز پس از ورود به پنل خود، بخش «نمرات من» و آمار معدل را مشاهده می‌کند. معلم برای ثبت یا مشاهده نمرات باید کلاس مربوط را از پنل خود انتخاب کند.';
+            if (/حضور|غیاب|تاخیر|تأخیر/.test(q)) return 'معلم از پنل خود کلاس موردنظر را باز می‌کند و وارد بخش حضور و غیاب می‌شود. دانش‌آموز می‌تواند آمار حضور و غیاب ثبت‌شده برای حساب خود را در پنل مشاهده کند.';
+            if (/کلاس|کلاس.?ها/.test(q)) return 'فهرست کلاس‌های قابل دسترس پس از ورود در پنل نقش شما نمایش داده می‌شود. اگر کلاسی را نمی‌بینید، از مدیر مدرسه بخواهید اتصال حساب و کلاس را بررسی کند.';
+            if (/دانش.?آموز|کد دانش/.test(q)) return 'دانش‌آموز باید با کد دانش‌آموزی و رمز عبور وارد شود. اگر حساب از روش قدیمی استفاده می‌کند، گزینه ورود با اطلاعات حساب قدیمی را فعال کند.';
+            if (/معلم|حساب معلم/.test(q)) return 'حساب معلم را مدیر مدرسه ایجاد می‌کند. برای ساخت حساب یا اصلاح نام کاربری و رمز با مدیر مدرسه هماهنگ کنید.';
+            if (/مدیر|رمز عبور مدیر|دریافت رمز/.test(q)) return 'برای راهنمای دریافت رمز مدیر، دکمه «دریافت رمز عبور مدیر» در همین صفحه را بزنید تا به ربات رسمی سامانه در پیام‌رسان بله هدایت شوید.';
+            if (/بله|ربات/.test(q)) return 'ربات رسمی سامانه در نشانی ble.ir/Modiriat_Madrese_Bot در دسترس است. از لینک «دریافت رمز عبور مدیر» در صفحه ورود استفاده کنید.';
+            if (/خروج|بیرون/.test(q)) return 'برای خروج امن، پس از ورود به پنل خود روی دکمه «خروج» بزنید؛ به‌ویژه اگر از دستگاه مشترک استفاده می‌کنید.';
+            if (/راهنما|کمک/.test(q)) return 'از دکمه «راهنما» در بالای صفحه استفاده کنید. راهنما برای مدیر، معلم و دانش‌آموز بخش جداگانه دارد.';
+            return 'برای این سؤال هنوز پاسخ تأییدشده‌ای در راهنمای محلی من ثبت نشده است. لطفاً نام نقش خود (مدیر، معلم یا دانش‌آموز) و بخش موردنظر را مشخص کنید یا از مدیر مدرسه راهنمایی بگیرید. این نسخه هنوز به هوش مصنوعی مولد متصل نیست.';
+        }
+        function sendAssistantQuestion(event) {
+            if (event) event.preventDefault();
+            const input = document.getElementById('chatInput');
+            const question = String(input.value || '').trim();
+            if (!question) return;
+            addChatMessage(question, 'user');
+            input.value = '';
+            addChatMessage(getAssistantAnswer(question), 'bot');
+        }
+        function askSuggestedQuestion(question) {
+            const input = document.getElementById('chatInput');
+            input.value = question;
+            sendAssistantQuestion();
+        }
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') {
+                closeHelp();
+                closeChatAssistant();
+            }
+        });
 
         window.onload = function() {
             setupOwnerTrigger();
