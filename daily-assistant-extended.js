@@ -321,13 +321,12 @@ export async function deleteClassSchedule(pool, actorInput, scheduleId) {
 
 export async function getCalendarEvents(pool, actorInput, options = {}) {
   const actor = actorOf(actorInput);
-  // تقویم فقط از امروز به بعد را نشان می‌دهد؛ تاریخ گذشته حتی اگر از سمت
-  // رابط یا ربات ارسال شود، به ابتدای بازه امروز محدود می‌شود.
+  // نمایش عادی از امروز شروع می‌شود؛ بازه‌ای که صریحاً درخواست شده
+  // می‌تواند شامل روزهای گذشته باشد تا گزارش هفته و ماه اخیر درست کار کند.
   const today = todayInTehran();
-  const requestedFrom = dateOf(options.from, today);
-  const from = requestedFrom < today ? today : requestedFrom;
+  const from = dateOf(options.from, today);
   const to = dateOf(options.to, "2099-12-31");
-  if (to < today || to < from) return [];
+  if (to < from) return [];
   const values = [actor.schoolId, from, to, actor.userId, actor.role];
   let access = "(e.visibility='school' OR e.visibility='staff')";
   if (actor.role === "teacher") {
