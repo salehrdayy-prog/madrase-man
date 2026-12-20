@@ -795,7 +795,8 @@ async function updateManagedTeacherStatus(pool, token, userId, actor, teacherId,
     await pool.query(
       `UPDATE bale_notifications
           SET status='cancelled', processing_at=NULL
-        WHERE school_id=$1 AND user_id=$2 AND role='teacher' AND status='pending'`,
+        WHERE school_id=$1 AND user_id=$2 AND role='teacher'
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
       [actor.schoolId, String(teacherId)]
     );
   }
