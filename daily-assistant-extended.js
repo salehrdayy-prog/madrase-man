@@ -310,13 +310,17 @@ export async function deleteClassSchedule(pool, actorInput, scheduleId) {
 
 export async function getCalendarEvents(pool, actorInput, options = {}) {
   const actor = actorOf(actorInput);
-  // تقویم فقط از امروز به بعد را نشان می‌دهد؛ تاریخ گذشته حتی اگر از سمت
-  // رابط یا ربات ارسال شود، به ابتدای بازه امروز محدود می‌شود.
-  const today = new Date().toISOString().slice(0, 10);
-  const requestedFrom = dateOf(options.from, today);
-  const from = requestedFrom < today ? today : requestedFrom;
+  // در نمایش عادی، تقویم از امروز شروع می‌شود؛ اما بازه صریحاً درخواست‌شده
+  // می‌تواند شامل روزهای گذشته باشد تا دکمه‌های «هفته اخیر» و «ماه اخیر» کار کنند.
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date());
+  const from = dateOf(options.from, today);
   const to = dateOf(options.to, "2099-12-31");
-  if (to < today || to < from) return [];
+  if (to < from) return [];
   const values = [actor.schoolId, from, to, actor.userId, actor.role];
   let access = "(e.visibility='school' OR e.visibility='staff')";
   if (actor.role === "teacher") {
@@ -333,8 +337,7 @@ export async function getCalendarEvents(pool, actorInput, options = {}) {
       LEFT JOIN bale_user_preferences pref ON pref.school_id=e.school_id AND pref.user_id=$4 AND pref.role=$5
       WHERE e.school_id=$1
         AND (e.starts_at AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date <= $3::date
-        AND (COALESCE(e.ends_at,e.starts_at) AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date >=
-            GREATEST($2::date, (NOW() AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date)
+        AND (COALESCE(e.ends_at,e.starts_at) AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date >= $2::date
         AND ${access}
       ORDER BY e.starts_at`, values
   );
