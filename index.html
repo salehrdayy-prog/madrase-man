@@ -52,6 +52,9 @@
         .modal-box h3 { color: #f85149; margin-bottom: 15px; }
         .modal-box p { color: #c9d1d9; line-height: 1.8; margin-bottom: 20px; font-size: 14px; }
         .modal-btn { background: #d29922; color: white; text-decoration: none; display: block; padding: 12px; border-radius: 8px; font-weight: bold; }
+        .subscription-cta { display: block; width: 100%; margin: 0 0 18px; padding: 13px 16px; border: 2px solid #d29922; border-radius: 10px; background: linear-gradient(135deg, #9e6b12, #d29922); color: #fff; text-align: center; text-decoration: none; font-size: 15px; font-weight: bold; box-shadow: 0 4px 14px rgba(210, 153, 34, 0.18); }
+        .subscription-cta:focus-visible { outline: 3px solid #58a6ff; outline-offset: 3px; }
+        .subscription-note { color: #8b949e; text-align: center; font-size: 11px; margin: -10px 0 16px; line-height: 1.7; }
     </style>
 </head>
 <body>
@@ -60,8 +63,8 @@
     <div class="modal-overlay" id="subExpiredModal">
         <div class="modal-box">
             <h3>🚨 اشتراک منقضی شده است</h3>
-            <p>مدیر گرامی، اشتراک سالانه مدرسه شما به پایان رسیده است. برای تمدید اشتراک و فعال‌سازی مجدد پنل مدیریت و معلمان، لطفاً به کانال رسمی ما در پیام‌رسان بله مراجعه کنید.</p>
-            <a href="https://ble.ir/madrse_man" target="_blank" class="modal-btn">📲 ورود به کانال بله برای تمدید</a>
+            <p>مدیر گرامی، اشتراک مدرسه شما به پایان رسیده است. برای خرید یا تمدید اشتراک و پیگیری فعال‌سازی، وارد ربات رسمی سامانه در پیام‌رسان بله شوید. تمام مراحل خرید و پرداخت فقط داخل ربات انجام می‌شود.</p>
+            <a href="https://ble.ir/Modiriat_Madrese_Bot" target="_blank" rel="noopener noreferrer" class="modal-btn">🤖 ورود به ربات خرید و تمدید اشتراک</a>
             <button onclick="document.getElementById('subExpiredModal').classList.remove('show')" style="background:transparent; color:#8b949e; margin-top:15px; box-shadow:none;">بستن</button>
         </div>
     </div>
@@ -73,6 +76,9 @@
         </div>
 
         <h1 id="mainTitle">🏫 سامانه هوشمند</h1>
+
+        <a class="subscription-cta" href="https://ble.ir/Modiriat_Madrese_Bot" target="_blank" rel="noopener noreferrer">🛒 خرید یا تمدید اشتراک</a>
+        <p class="subscription-note">خرید، پرداخت و فعال‌سازی اشتراک به‌طور کامل داخل ربات رسمی بله انجام می‌شود.</p>
 
         <div class="role-selector">
             <div class="role-btn active" onclick="setRole('student')" id="btnStudent">👨‍🎓 دانش‌آموز</div>
