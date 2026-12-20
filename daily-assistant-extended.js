@@ -480,10 +480,21 @@ export async function queueCalendarEventReminders(pool) {
     ), recipients AS (
       SELECT d.id AS event_id,d.school_id,d.title,d.description,l.user_id,l.role
         FROM due d JOIN bale_account_links l ON l.school_id=d.school_id
-       WHERE d.visibility IN ('school','staff')
-          OR (d.visibility='class' AND l.role='admin')
-          OR (d.visibility='class' AND l.role='teacher' AND l.user_id IN
-              (SELECT c.teacher_id::text FROM classes c WHERE c.id=d.class_id))
+       WHERE (
+             d.visibility IN ('school','staff')
+             OR (d.visibility='class' AND l.role='admin')
+             OR (d.visibility='class' AND l.role='teacher' AND l.user_id IN
+                 (SELECT c.teacher_id::text FROM classes c WHERE c.id=d.class_id))
+       )
+         AND (
+             l.role='admin'
+             OR EXISTS (
+               SELECT 1 FROM teachers t
+                WHERE t.id::text=l.user_id
+                  AND t.admin_id=l.school_id
+                  AND COALESCE(t.is_active, TRUE)=TRUE
+             )
+         )
     ), logged AS (
       INSERT INTO bale_calendar_reminder_log(event_id,user_id,role)
       SELECT event_id,user_id,role FROM recipients
