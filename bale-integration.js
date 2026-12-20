@@ -789,6 +789,18 @@ async function updateManagedTeacherStatus(pool, token, userId, actor, teacherId,
     [active, teacherId, actor.schoolId]
   );
   if (!result.rows.length) return sendMessage(token, userId, "معلم پیدا نشد یا متعلق به مدرسه شما نیست.", teacherManagementMenu());
+
+  // اعلان‌های زمان‌بندی‌شده معلم غیرفعال نباید پس از غیرفعال‌سازی به بله ارسال شوند.
+  if (!active) {
+    await pool.query(
+      `UPDATE bale_notifications
+          SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role='teacher'
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
+      [actor.schoolId, String(teacherId)]
+    );
+  }
+
   await pool.query(
     `INSERT INTO bale_teacher_management_logs(admin_id,teacher_id,performed_by_bale_user_id,action,details)
      VALUES($1,$2,$3,$4,$5::jsonb)`,
