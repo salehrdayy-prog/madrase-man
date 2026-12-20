@@ -84,7 +84,10 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
  <div class="admin-box" id="baleConnectPanel" hidden>
   <h3>🔗 اتصال حساب معلم به ربات بله</h3>
   <p style="color:#8b949e;font-size:13px;line-height:1.9">کد یک‌بارمصرف بسازید و آن را در گفت‌وگوی خصوصی ربات بله ارسال کنید. کد پس از ۱۰ دقیقه منقضی می‌شود.</p>
+  <div id="baleConnectionStatus" style="margin:12px 0;padding:12px;border:1px solid #30363d;border-radius:10px;color:#8b949e">در حال بررسی وضعیت اتصال...</div>
   <button class="primary" onclick="generateBaleLinkCode()">ساخت کد اتصال</button>
+  <button type="button" onclick="disconnectBaleAccount()" style="margin:10px 0;background:#da3633;color:white;border:1px solid #f85149;border-radius:8px;padding:10px 14px;cursor:pointer">قطع اتصال حساب بله</button>
+  <button type="button" onclick="loadBaleConnectionStatus()" style="margin:10px 0;background:#21262d;color:#c9d1d9;border:1px solid #484f58;border-radius:8px;padding:10px 14px;cursor:pointer">بروزرسانی وضعیت اتصال</button>
   <div id="baleConnectionResult" style="margin-top:14px"></div>
   <p style="margin-top:12px"><a href="https://ble.ir/madrse_man" target="_blank" rel="noopener" style="color:#58a6ff">ورود به ربات بله</a></p>
  </div>
@@ -760,7 +763,35 @@ function attendanceStatusLabel(status){
 function openBaleConnect(){
  const panel=document.getElementById('baleConnectPanel');
  panel.hidden=!panel.hidden;
- if(!panel.hidden)panel.scrollIntoView({behavior:'smooth',block:'start'});
+ if(!panel.hidden){panel.scrollIntoView({behavior:'smooth',block:'start'});loadBaleConnectionStatus();}
+}
+async function loadBaleConnectionStatus(){
+ const target=document.getElementById('baleConnectionStatus');
+ if(!target)return;
+ target.textContent='در حال بررسی وضعیت اتصال...';
+ try{
+  const response=await fetch(API_BASE+'/bale/link-status',{headers:authHeaders()});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||'دریافت وضعیت اتصال ناموفق بود');
+  if(data.linked){
+   const linkedAt=data.linkedAt?new Date(data.linkedAt).toLocaleString('fa-IR'):'زمان اتصال ثبت نشده';
+   target.innerHTML='<span style="color:#3fb950;font-weight:bold">● حساب به ربات بله متصل است</span><p style="margin:6px 0 0;font-size:12px">زمان اتصال: '+esc(linkedAt)+'</p>';
+  }else{
+   target.innerHTML='<span style="color:#d29922;font-weight:bold">● حساب هنوز به ربات بله متصل نشده است</span>';
+  }
+ }catch(error){target.innerHTML='<span style="color:#f85149">'+esc(error.message)+'</span>';}
+}
+async function disconnectBaleAccount(){
+ if(!confirm('اتصال این حساب از ربات بله قطع شود؟ سوابق و تنظیمات حفظ می‌شوند؛ اعلان‌های در انتظار لغو خواهند شد.'))return;
+ const target=document.getElementById('baleConnectionStatus');
+ target.textContent='در حال قطع اتصال...';
+ try{
+  const response=await fetch(API_BASE+'/bale/link',{method:'DELETE',headers:authHeaders()});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||'قطع اتصال انجام نشد');
+  target.innerHTML='<span style="color:#3fb950">'+esc(data.message)+'</span>';
+  const result=document.getElementById('baleConnectionResult');if(result)result.textContent='';
+ }catch(error){target.innerHTML='<span style="color:#f85149">'+esc(error.message)+'</span>';}
 }
 async function generateBaleLinkCode(){
  const target=document.getElementById('baleConnectionResult');
