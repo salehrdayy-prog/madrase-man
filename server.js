@@ -486,8 +486,9 @@ app.get("/api/bale/link-status", dailyAssistantAuth, async (req, res) => {
 
 // قطع اتصال فقط برای حساب احراز هویت‌شده؛ سوابق، تنظیمات و اعلان‌های ارسال‌شده حفظ می‌شوند.
 app.delete("/api/bale/link", dailyAssistantAuth, async (req, res) => {
-  const client = await pool.connect();
+  let client = null;
   try {
+    client = await pool.connect();
     const userId = String(req.user.id);
     const role = String(req.user.role);
     if (!["admin", "teacher"].includes(role)) {
@@ -542,11 +543,11 @@ app.delete("/api/bale/link", dailyAssistantAuth, async (req, res) => {
       message: "اتصال این حساب قطع شد. سوابق و تنظیمات دستیار روزانه حفظ شده‌اند."
     });
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
+    if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("Bale unlink error:", error);
     return res.status(500).json({ success: false, message: "قطع اتصال حساب انجام نشد." });
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
