@@ -343,8 +343,7 @@ export async function getCalendarEvents(pool, actorInput, options = {}) {
       LEFT JOIN bale_user_preferences pref ON pref.school_id=e.school_id AND pref.user_id=$4 AND pref.role=$5
       WHERE e.school_id=$1
         AND (e.starts_at AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date <= $3::date
-        AND (COALESCE(e.ends_at,e.starts_at) AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date >=
-            GREATEST($2::date, (NOW() AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date)
+        AND (COALESCE(e.ends_at,e.starts_at) AT TIME ZONE COALESCE(pref.timezone,'Asia/Tehran'))::date >= $2::date
         AND ${access}
       ORDER BY e.starts_at`, values
   );
