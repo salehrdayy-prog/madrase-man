@@ -495,7 +495,7 @@ export async function getDailyDashboard(pool, actorInput) {
          AND role = $3
          AND created_at >= ($4::date::timestamp AT TIME ZONE 'Asia/Tehran')
          AND created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran')`,
-      [actor.schoolId, actor.userId, actor.role]
+      [actor.schoolId, actor.userId, actor.role, date]
     ),
 
     pool.query(
@@ -636,7 +636,7 @@ export async function getSchoolDailySummary(pool, actorInput) {
          AND created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran')
        GROUP BY role, activity_type
        ORDER BY role, activity_type`,
-      [actor.schoolId]
+      [actor.schoolId, date]
     ),
 
     pool.query(
