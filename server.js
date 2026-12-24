@@ -34,7 +34,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const SUPABASE_DB_URL = process.env.SUPABASE_DB_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
-const OWNER_SECRET = process.env.OWNER_SECRET || "saleh1403";
+const OWNER_SECRET = process.env.OWNER_SECRET;
 
 // برای رمزهای قابل مشاهده، از کلید مستقل PASSWORD_ENCRYPTION_KEY استفاده کنید.
 // اگر تنظیم نشده باشد، کلید از JWT_SECRET مشتق می‌شود تا قابلیت‌ها از کار نیفتند.
