@@ -9,8 +9,7 @@ import crypto from "crypto";
 import {
   createBaleRouter,
   sendBaleNotification,
-  resolveBaleChatId,
-  notifyOwnerAboutFeatureSuggestion
+  resolveBaleChatId
 } from "./bale-integration.js";
 import {
   createDailyAssistantTables
@@ -395,14 +394,20 @@ app.post("/api/feature-suggestions", authMiddleware(), async (req, res) => {
     if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
     const result = await pool.query("INSERT INTO feature_suggestions (school_id,user_id,user_role,category,title,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,category,title,description,status,admin_note,created_at,updated_at", [schoolId, String(req.user.id), role, category, title, description]);
     const createdSuggestion = result.rows[0];
-    // اعلان مالک در ربات بله مستقل از پاسخ API اجرا می‌شود؛ خطای ارسال اعلان ثبت پیشنهاد را ناموفق نمی‌کند.
-    notifyOwnerAboutFeatureSuggestion(pool, {
-      id: createdSuggestion.id,
-      schoolId,
-      role,
-      category,
-      title
-    }).catch(error => console.error("Owner suggestion notification error:", error?.message || error));
+    // اعلان مالک در ربات بله مستقل از پاسخ API اجرا می‌شود؛ نبود تنظیمات ربات ثبت پیشنهاد را ناموفق نمی‌کند.
+    const ownerBaleId = process.env.BALE_OWNER_ID;
+    if (ownerBaleId) {
+      const roleLabel = ({ admin: "مدیر", teacher: "معلم", student: "دانش‌آموز" })[role] || role;
+      const ownerMessage = "🆕 پیشنهاد قابلیت جدید ثبت شد\\n\\nشناسه: #" + createdSuggestion.id +
+        "\\nشناسه مدرسه: " + schoolId + "\\nثبت‌کننده: " + roleLabel +
+        "\\nعنوان: " + title.slice(0, 120) +
+        "\\nدسته: " + category +
+        "\\n\\nبرای مشاهده و رسیدگی: /suggestion_" + createdSuggestion.id +
+        "\\nفهرست پیشنهادها: /suggestions";
+      sendBaleNotification(ownerBaleId, ownerMessage).catch(error =>
+        console.error("Owner suggestion notification error:", error?.message || error)
+      );
+    }
     return res.status(201).json({ ok: true, suggestion: createdSuggestion });
   } catch (error) {
     console.error("Create feature suggestion error:", error);
