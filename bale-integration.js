@@ -560,11 +560,20 @@ async function getBaleLinkedActors(pool, baleUserId) {
     `SELECT school_id AS "schoolId", user_id AS "userId", role
        FROM bale_account_links
       WHERE bale_user_id=$1
-        AND (role='admin' OR EXISTS (
-          SELECT 1 FROM teachers t
-          WHERE t.id::text = bale_account_links.user_id
-            AND COALESCE(t.is_active, TRUE)=TRUE
-        ))
+        AND (
+          (role='admin' AND EXISTS (
+            SELECT 1 FROM admins a
+             WHERE a.id::text = bale_account_links.user_id
+               AND a.id = bale_account_links.school_id
+          ))
+          OR
+          (role='teacher' AND EXISTS (
+            SELECT 1 FROM teachers t
+             WHERE t.id::text = bale_account_links.user_id
+               AND t.admin_id = bale_account_links.school_id
+               AND COALESCE(t.is_active, TRUE)=TRUE
+          ))
+        )
       ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
     [String(baleUserId)]
   );
@@ -3340,6 +3349,17 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
+  // کد اتصال یک‌بارمصرف است و نباید در گروه یا گفت‌وگوی عمومی ارسال شود.
+  // در غیر این صورت اعضای گروه می‌توانند کد را ببینند و به‌جای صاحب حساب استفاده کنند.
+  if (message?.chat?.type !== "private") {
+    await sendMessage(
+      token,
+      message?.chat?.id,
+      "🔒 برای امنیت حساب، کد اتصال را فقط در گفت‌وگوی خصوصی خود با ربات بله ارسال کنید."
+    );
+    return true;
+  }
+
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   const client = await pool.connect();
   let linkedAccount = null;
@@ -3377,12 +3397,12 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
     let accountCheck;
     if (linkCode.role === "admin") {
       accountCheck = await client.query(
-        "SELECT id FROM admins WHERE id = $1",
-        [linkCode.user_id]
+        "SELECT id FROM admins WHERE id = $1 AND id = $2",
+        [linkCode.user_id, linkCode.school_id]
       );
     } else {
       accountCheck = await client.query(
-        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2 AND COALESCE(is_active, TRUE)=TRUE",
         [linkCode.user_id, linkCode.school_id]
       );
     }
