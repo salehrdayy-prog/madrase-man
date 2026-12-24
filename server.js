@@ -9,7 +9,8 @@ import crypto from "crypto";
 import {
   createBaleRouter,
   sendBaleNotification,
-  resolveBaleChatId
+  resolveBaleChatId,
+  notifyOwnerAboutFeatureSuggestion
 } from "./bale-integration.js";
 import {
   createDailyAssistantTables
@@ -393,7 +394,16 @@ app.post("/api/feature-suggestions", authMiddleware(), async (req, res) => {
     const schoolId = await resolveSuggestionSchoolId(req.user);
     if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
     const result = await pool.query("INSERT INTO feature_suggestions (school_id,user_id,user_role,category,title,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,category,title,description,status,admin_note,created_at,updated_at", [schoolId, String(req.user.id), role, category, title, description]);
-    return res.status(201).json({ ok: true, suggestion: result.rows[0] });
+    const createdSuggestion = result.rows[0];
+    // اعلان مالک در ربات بله مستقل از پاسخ API اجرا می‌شود؛ خطای ارسال اعلان ثبت پیشنهاد را ناموفق نمی‌کند.
+    notifyOwnerAboutFeatureSuggestion(pool, {
+      id: createdSuggestion.id,
+      schoolId,
+      role,
+      category,
+      title
+    }).catch(error => console.error("Owner suggestion notification error:", error?.message || error));
+    return res.status(201).json({ ok: true, suggestion: createdSuggestion });
   } catch (error) {
     console.error("Create feature suggestion error:", error);
     return res.status(500).json({ ok: false, error: "ثبت پیشنهاد انجام نشد." });
