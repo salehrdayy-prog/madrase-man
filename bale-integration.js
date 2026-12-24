@@ -564,11 +564,20 @@ async function getBaleLinkedActors(pool, baleUserId) {
     `SELECT school_id AS "schoolId", user_id AS "userId", role
        FROM bale_account_links
       WHERE bale_user_id=$1
-        AND (role='admin' OR EXISTS (
-          SELECT 1 FROM teachers t
-          WHERE t.id::text = bale_account_links.user_id
-            AND COALESCE(t.is_active, TRUE)=TRUE
-        ))
+        AND (
+          (role='admin' AND EXISTS (
+            SELECT 1 FROM admins a
+             WHERE a.id::text = bale_account_links.user_id
+               AND a.id = bale_account_links.school_id
+          ))
+          OR
+          (role='teacher' AND EXISTS (
+            SELECT 1 FROM teachers t
+             WHERE t.id::text = bale_account_links.user_id
+               AND t.admin_id = bale_account_links.school_id
+               AND COALESCE(t.is_active, TRUE)=TRUE
+          ))
+        )
       ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
     [String(baleUserId)]
   );
@@ -741,7 +750,7 @@ async function showDailySettings(pool, token, userId, actor) {
 async function showDailyAnnouncements(pool, token, userId, actor) {
   const notifications = await getNotifications(pool, actor, { limit: 15 });
   const lines = notifications.map(item =>
-    `${item.read_at ? "📖" : "🔔"} #${item.id} ${item.title}\n${item.message}`
+    `${item.read_at ? "📖 خوانده‌شده" : "🔔 خوانده‌نشده"} #${item.id} ${item.title}\n${item.message}${item.read_at ? "" : `\nبرای ثبت مطالعه: /daily_read_${item.id}`}`
   );
   const keyboard = actor.role === "admin"
     ? { keyboard: [[{ text: BUTTONS.DAILY_SEND_ANNOUNCEMENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
@@ -793,6 +802,18 @@ async function updateManagedTeacherStatus(pool, token, userId, actor, teacherId,
     [active, teacherId, actor.schoolId]
   );
   if (!result.rows.length) return sendMessage(token, userId, "معلم پیدا نشد یا متعلق به مدرسه شما نیست.", teacherManagementMenu());
+
+  // اعلان‌های زمان‌بندی‌شده معلم غیرفعال نباید پس از غیرفعال‌سازی به بله ارسال شوند.
+  if (!active) {
+    await pool.query(
+      `UPDATE bale_notifications
+          SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role='teacher'
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
+      [actor.schoolId, String(teacherId)]
+    );
+  }
+
   await pool.query(
     `INSERT INTO bale_teacher_management_logs(admin_id,teacher_id,performed_by_bale_user_id,action,details)
      VALUES($1,$2,$3,$4,$5::jsonb)`,
@@ -1023,6 +1044,14 @@ async function handleDailyAssistantMenu(pool, token, userId, actor, text, messag
     const updated = await updateAttendanceReminderSettings(pool, actor, { enabled: !settings.enabled, reminderTime: String(settings.reminder_time).slice(0,5), weekdays: settings.weekdays });
     return sendMessage(token, userId, `✅ یادآور حضور و غیاب ${updated.enabled ? "روشن" : "خاموش"} شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
   }
+  const readMatch = text.match(/^\/daily_read_(\d+)$/);
+  if (readMatch) {
+    const notification = await markNotificationRead(pool, actor, Number(readMatch[1]));
+    return sendMessage(token, userId,
+      `✅ اعلان «${notification.title}» به‌عنوان خوانده‌شده ثبت شد.`,
+      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
+  }
+
   const doneMatch = text.match(/^\/daily_done_(\d+)$/);
   if (doneMatch) {
     const task = await completeDailyTask(pool, actor, Number(doneMatch[1]));
@@ -3456,6 +3485,17 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
+  // کد اتصال یک‌بارمصرف است و نباید در گروه یا گفت‌وگوی عمومی ارسال شود.
+  // در غیر این صورت اعضای گروه می‌توانند کد را ببینند و به‌جای صاحب حساب استفاده کنند.
+  if (message?.chat?.type !== "private") {
+    await sendMessage(
+      token,
+      message?.chat?.id,
+      "🔒 برای امنیت حساب، کد اتصال را فقط در گفت‌وگوی خصوصی خود با ربات بله ارسال کنید."
+    );
+    return true;
+  }
+
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   const client = await pool.connect();
   let linkedAccount = null;
@@ -3493,12 +3533,12 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
     let accountCheck;
     if (linkCode.role === "admin") {
       accountCheck = await client.query(
-        "SELECT id FROM admins WHERE id = $1",
-        [linkCode.user_id]
+        "SELECT id FROM admins WHERE id = $1 AND id = $2",
+        [linkCode.user_id, linkCode.school_id]
       );
     } else {
       accountCheck = await client.query(
-        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2 AND COALESCE(is_active, TRUE)=TRUE",
         [linkCode.user_id, linkCode.school_id]
       );
     }
@@ -3694,7 +3734,7 @@ async function handleMessage(pool, config, update, message) {
         // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
       } else {
         const linkedActor = await getActiveBaleActor(pool, userId, linkedActors);
-        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
+        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/daily_read_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
           try {
             return await handleDailyAssistantMenu(pool, config.token, userId, linkedActor, text, message, existingState);
           } catch (error) {
