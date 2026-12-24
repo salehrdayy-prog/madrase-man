@@ -69,6 +69,7 @@ const BUTTONS = {
   FEEDBACK_SUGGESTION: "💡 پیشنهاد قابلیت",
   FEEDBACK_OTHER: "📝 سایر موارد",
   OWNER_REPORTS: "📬 گزارش‌های کاربران",
+  WEBHOOK_FAILED: "🧰 وب‌هوک‌های ناموفق",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
 
@@ -366,6 +367,9 @@ function ownerMenu() {
       ],
       [
         { text: BUTTONS.OWNER_REPORTS }
+      ],
+      [
+        { text: BUTTONS.WEBHOOK_FAILED }
       ],
       [
         { text: BUTTONS.REQUIRED_CHANNELS }
@@ -1043,6 +1047,23 @@ async function createTables(pool) {
       data JSONB DEFAULT '{}'::jsonb,
       updated_at TIMESTAMP DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS bale_webhook_updates (
+      update_id BIGINT PRIMARY KEY,
+      payload JSONB NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'processing', 'completed', 'failed')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      locked_at TIMESTAMPTZ,
+      processed_at TIMESTAMPTZ,
+      last_error TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bale_webhook_updates_queue
+      ON bale_webhook_updates (status, next_attempt_at, received_at);
 
     CREATE TABLE IF NOT EXISTS bale_payment_templates (
       id BIGSERIAL PRIMARY KEY,
@@ -2584,6 +2605,46 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
     );
   }
 
+  if (text === BUTTONS.WEBHOOK_FAILED || text === "/webhook_failed") {
+    const failed = await pool.query(
+      "SELECT update_id, attempts, last_error, received_at FROM bale_webhook_updates WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 10"
+    );
+    if (!failed.rows.length) {
+      return sendMessage(token, userId, "✅ هیچ وب‌هوک ناموفقی در صف وجود ندارد.", ownerMenu());
+    }
+    const lines = failed.rows.map(item => {
+      const errorText = String(item.last_error || "بدون شرح خطا").split("\n")[0].slice(0, 180);
+      return "شناسه: " + item.update_id +
+        "\nتلاش‌ها: " + item.attempts +
+        "\nخطا: " + errorText +
+        "\nبرای تلاش مجدد: /webhook_retry_" + item.update_id;
+    });
+    return sendMessage(
+      token,
+      userId,
+      "🧰 وب‌هوک‌های ناموفق (حداکثر ۱۰ مورد اخیر)\n\n" + lines.join("\n\n──────────\n\n"),
+      ownerMenu()
+    );
+  }
+
+  const webhookRetryMatch = text.match(/^\/webhook_retry_(\d+)$/);
+  if (webhookRetryMatch) {
+    const updateId = webhookRetryMatch[1];
+    const retried = await pool.query(
+      "UPDATE bale_webhook_updates SET status='pending', attempts=0, next_attempt_at=NOW(), locked_at=NULL, processed_at=NULL, last_error=NULL, updated_at=NOW() WHERE update_id=$1 AND status='failed' RETURNING update_id",
+      [updateId]
+    );
+    if (!retried.rows.length) {
+      return sendMessage(token, userId, "وب‌هوک ناموفق با این شناسه پیدا نشد یا قبلاً دوباره در صف قرار گرفته است.", ownerMenu());
+    }
+    return sendMessage(
+      token,
+      userId,
+      "✅ وب‌هوک " + updateId + " دوباره در صف قرار گرفت. پردازش خودکار طی چند ثانیه انجام می‌شود.",
+      ownerMenu()
+    );
+  }
+
   if (text === BUTTONS.SCHOOLS || text === "/schools") {
     return showSchools(pool, token, userId);
   }
@@ -3699,7 +3760,9 @@ async function handleMessage(pool, config, update, message) {
       text === "/deleteadmin" ||
       text === "/settings" ||
       text === "/broadcast" ||
-      text === "/testinvoice"
+      text === "/testinvoice" ||
+      text === "/webhook_failed" ||
+      text.startsWith("/webhook_retry_")
     ) {
       return handleOwnerCommand(
         pool,
@@ -3717,6 +3780,7 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.RENEWALS ||
       text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.OWNER_REPORTS ||
+      text === BUTTONS.WEBHOOK_FAILED ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
       text === BUTTONS.MANAGER_PANEL ||
@@ -3912,6 +3976,141 @@ export function createBaleRouter({ ownerSecret, pool }) {
 
   const dbReady = createTables(pool);
 
+  let webhookQueueRunning = false;
+
+  async function processWebhookUpdate(update) {
+    if (update.message) {
+      await handleMessage(pool, config, update, update.message);
+      return;
+    }
+
+    if (update.channel_post) {
+      await handleChannelPost(config, update.channel_post);
+      return;
+    }
+
+    if (update.callback_query) {
+      if (update.callback_query.data === MEMBERSHIP_CALLBACK) {
+        await handleMembershipCallback(pool, config, update.callback_query);
+      } else {
+        await handleGeneralCallback(pool, config, update.callback_query);
+      }
+    }
+  }
+
+  async function processNextWebhookUpdate() {
+    await dbReady;
+
+    await pool.query(`
+      UPDATE bale_webhook_updates
+         SET status = 'pending',
+             locked_at = NULL,
+             next_attempt_at = NOW(),
+             updated_at = NOW()
+       WHERE status = 'processing'
+         AND locked_at < NOW() - INTERVAL '3 minutes'
+    `);
+
+    const claimed = await pool.query(`
+      WITH candidate AS (
+        SELECT update_id
+          FROM bale_webhook_updates
+         WHERE status = 'pending'
+           AND next_attempt_at <= NOW()
+         ORDER BY received_at ASC
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+      )
+      UPDATE bale_webhook_updates AS queued
+         SET status = 'processing',
+             attempts = queued.attempts + 1,
+             locked_at = NOW(),
+             updated_at = NOW()
+        FROM candidate
+       WHERE queued.update_id = candidate.update_id
+      RETURNING queued.update_id, queued.payload, queued.attempts
+    `);
+
+    if (!claimed.rows.length) return false;
+
+    const item = claimed.rows[0];
+    const heartbeat = setInterval(() => {
+      pool.query(
+        `UPDATE bale_webhook_updates
+            SET locked_at = NOW(), updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [item.update_id]
+      ).catch(error => {
+        console.error("Bale webhook lease refresh failed:", error?.message || error);
+      });
+    }, 30_000);
+    heartbeat.unref?.();
+
+    try {
+      await processWebhookUpdate(item.payload || {});
+
+      await pool.query(
+        `UPDATE bale_webhook_updates
+            SET status = 'completed',
+                processed_at = NOW(),
+                locked_at = NULL,
+                last_error = NULL,
+                updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [item.update_id]
+      );
+    } catch (error) {
+      const attempts = Number(item.attempts || 1);
+      const terminal = attempts >= 10;
+      const delaySeconds = Math.min(900, 15 * (2 ** Math.max(0, attempts - 1)));
+
+      await pool.query(
+        `UPDATE bale_webhook_updates
+            SET status = $2,
+                next_attempt_at = CASE
+                  WHEN $2 = 'pending' THEN NOW() + ($3 * INTERVAL '1 second')
+                  ELSE next_attempt_at
+                END,
+                locked_at = NULL,
+                last_error = LEFT($4, 2000),
+                updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [
+          item.update_id,
+          terminal ? 'failed' : 'pending',
+          delaySeconds,
+          String(error?.stack || error?.message || error)
+        ]
+      );
+
+      console.error("Bale webhook update processing failed:", {
+        updateId: String(item.update_id),
+        attempt: attempts,
+        terminal,
+        message: error?.message || String(error)
+      });
+    } finally {
+      clearInterval(heartbeat);
+    }
+
+    return true;
+  }
+
+  async function drainWebhookQueue() {
+    if (webhookQueueRunning) return;
+    webhookQueueRunning = true;
+
+    try {
+      while (await processNextWebhookUpdate()) {
+        // صف تا وقتی Update آماده وجود دارد تخلیه می‌شود.
+      }
+    } catch (error) {
+      console.error("Bale webhook queue error:", error?.message || error);
+    } finally {
+      webhookQueueRunning = false;
+    }
+  }
+
   router.post("/api/owner/bale/status", async (req, res) => {
     try {
       if (!safeCompare(req.headers["x-owner-secret"], ownerSecret)) {
@@ -4008,52 +4207,54 @@ export function createBaleRouter({ ownerSecret, pool }) {
       return res.status(403).json({ ok: false });
     }
 
-    // پاسخ سریع به وب‌هوک
-    res.status(200).json({ ok: true });
+    const update = req.body || {};
+    const updateId = Number(update.update_id);
+
+    if (!Number.isSafeInteger(updateId) || updateId < 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "شناسه Update بله نامعتبر است."
+      });
+    }
 
     try {
       await dbReady;
 
-      const update = req.body || {};
-
-      if (update.message) {
-        await handleMessage(
-          pool,
-          config,
-          update,
-          update.message
-        );
-
-        return;
-      }
-
-      if (update.channel_post) {
-        await handleChannelPost(
-          config,
-          update.channel_post
-        );
-
-        return;
-      }
-
-      // پردازش دکمه‌های شیشه‌ای عضویت، امکانات بیشتر و ثبت گزارش
-      if (update.callback_query) {
-        if (update.callback_query.data === MEMBERSHIP_CALLBACK) {
-          await handleMembershipCallback(pool, config, update.callback_query);
-        } else {
-          await handleGeneralCallback(pool, config, update.callback_query);
-        }
-        return;
-      }
-    } catch (error) {
-      console.error(
-        "Bale webhook processing error:",
-        error
+      await pool.query(
+        `INSERT INTO bale_webhook_updates (update_id, payload)
+         VALUES ($1, $2::jsonb)
+         ON CONFLICT (update_id) DO NOTHING`,
+        [updateId, JSON.stringify(update)]
       );
+
+      res.status(200).json({ ok: true });
+
+      drainWebhookQueue().catch(error => {
+        console.error("Bale webhook queue trigger error:", error?.message || error);
+      });
+    } catch (error) {
+      console.error("Bale webhook persistence error:", {
+        updateId: String(updateId),
+        message: error?.message || String(error)
+      });
+
+      if (!res.headersSent) {
+        res.status(503).json({
+          ok: false,
+          error: "ذخیره پیام دریافتی موقتاً ناموفق بود."
+        });
+      }
     }
   });
 
-  dbReady.catch(error => {
+  const webhookQueueTimer = setInterval(() => {
+    drainWebhookQueue().catch(error => {
+      console.error("Bale webhook queue timer error:", error?.message || error);
+    });
+  }, 5000);
+  webhookQueueTimer.unref?.();
+
+  dbReady.then(() => drainWebhookQueue()).catch(error => {
     console.error(
       "Bale database initialization error:",
       error
