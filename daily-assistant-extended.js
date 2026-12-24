@@ -75,6 +75,9 @@ function rangeOf(period, from, to, referenceDate) {
   if (period === "weekly") {
     const mondayOffset = (reference.getUTCDay() + 6) % 7;
     start.setUTCDate(reference.getUTCDate() - mondayOffset);
+    // پایان هفته باید از خود تاریخ شروع ساخته شود؛ وگرنه هفته‌ای که
+    // از ماه قبل آغاز می‌شود ممکن است به‌اشتباه تا انتهای ماه جاری کشیده شود.
+    end.setTime(start.getTime());
     end.setUTCDate(start.getUTCDate() + 6);
   } else if (period === "monthly") {
     start.setUTCDate(1);
