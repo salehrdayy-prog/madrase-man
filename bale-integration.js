@@ -1458,19 +1458,31 @@ async function getInvoiceTemplate(pool) {
 }
 
 async function sendInvoiceToUser(pool, token, userId, requestId) {
-  const template = await getInvoiceTemplate(pool);
+  try {
+    const template = await getInvoiceTemplate(pool);
 
-  if (!template) {
-    await sendMessage(
-      token,
+    if (!template) {
+      try {
+        await sendMessage(
+          token,
+          userId,
+          "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+        );
+      } catch (notifyError) {
+        console.error("Missing invoice template notice failed:", notifyError?.message || notifyError);
+      }
+      return false;
+    }
+
+    // وضعیت دریافت رسید پیش از ارسال فاکتور ثبت می‌شود تا پس از ارسال موفق،
+    // کاربر حتی در صورت اختلال پیام توضیحی بتواند رسید را بفرستد.
+    await setState(
+      pool,
       userId,
-      "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+      "waiting_receipt",
+      { requestId }
     );
 
-    return false;
-  }
-
-  try {
     console.log("Forwarding invoice to manager:", {
       userId: String(userId),
       sourceChatId: template.chat_id,
@@ -1484,35 +1496,40 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       String(template.chat_id),
       template.message_id
     );
-
-    await setState(
-      pool,
-      userId,
-      "waiting_receipt",
-      { requestId }
-    );
-
-    await sendMessage(
-      token,
-      userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
-      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
-    );
-
-    console.log("Invoice forwarded successfully:", requestId);
-
-    return true;
   } catch (error) {
-    console.error("Invoice forwarding failed:", error);
+    console.error("Invoice preparation or forwarding failed:", error?.message || error);
 
-    await sendMessage(
-      token,
-      userId,
-      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
-    );
+    await clearState(pool, userId).catch(clearError => {
+      console.error("Failed to clear receipt state after invoice delivery failure:", clearError?.message || clearError);
+    });
+
+    try {
+      await sendMessage(
+        token,
+        userId,
+        "ارسال فاکتور با خطا مواجه شد. درخواست پرداخت ثبت نهایی نشده است."
+      );
+    } catch (notifyError) {
+      console.error("Invoice failure notice could not be delivered:", notifyError?.message || notifyError);
+    }
 
     return false;
   }
+
+  // شکست پیام توضیحی نباید فاکتوری را که با موفقیت ارسال شده، ناموفق جلوه دهد.
+  try {
+    await sendMessage(
+      token,
+      userId,
+      "فاکتور اشتراک به مبلغ " + PRICE_TOMAN.toLocaleString("en-US") + " تومان ارسال شد.\n\n" +
+      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
+    );
+  } catch (error) {
+    console.error("Invoice delivery confirmation message failed:", error?.message || error);
+  }
+
+  console.log("Invoice forwarded successfully:", requestId);
+  return true;
 }
 
 async function sendTestInvoice(pool, token, ownerId) {
@@ -1610,7 +1627,35 @@ async function createPaymentRequest(pool, token, userId, details) {
     client.release();
   }
 
-  return sendInvoiceToUser(pool, token, userId, requestId);
+  const invoiceSent = await sendInvoiceToUser(pool, token, userId, requestId);
+
+  if (!invoiceSent) {
+    // فاکتوری که ارسال نشده نباید درخواست را برای همیشه در وضعیت انتظار نگه دارد.
+    // وضعیت cancelled از شمارش درخواست‌های در انتظار خرید/تمدید خارج است.
+    await pool.query(
+      `UPDATE bale_payment_requests
+          SET status = 'cancelled',
+              updated_at = NOW()
+        WHERE id = $1
+          AND status = 'awaiting_receipt'`,
+      [requestId]
+    );
+
+    await clearState(pool, userId).catch(error => {
+      console.error("Failed to clear receipt state after invoice delivery failure:", error?.message || error);
+    });
+
+    await sendMessage(
+      token,
+      userId,
+      "⚠️ فاکتور ارسال نشد و درخواست قبلی لغو شد. هیچ پرداخت یا اشتراکی ثبت نشده است. لطفاً پس از آماده‌شدن فاکتور دوباره اقدام کنید.",
+      mainMenu(await getUserPurchaseState(pool, userId))
+    );
+
+    return false;
+  }
+
+  return true;
 }
 
 async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
