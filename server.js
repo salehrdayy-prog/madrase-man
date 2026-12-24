@@ -338,21 +338,45 @@ function authMiddleware(requiredRole) {
 async function resolveSuggestionSchoolId(user) {
   const role = String(user?.role || "");
   const userId = String(user?.id ?? "");
-  if (!userId || !["admin", "teacher", "student"].includes(role)) return null;
-  if (user.schoolId && /^\d+$/.test(String(user.schoolId))) return String(user.schoolId);
-  if (role === "admin") return userId;
-  if (role === "teacher") {
-    const result = await pool.query("SELECT admin_id FROM teachers WHERE id = $1 AND COALESCE(is_active, TRUE) = TRUE", [userId]);
-    return result.rows[0]?.admin_id ? String(result.rows[0].admin_id) : null;
+  if (!/^\d+$/.test(userId) || !["admin", "teacher", "student"].includes(role)) return null;
+
+  // توکن فقط هویت را اثبات می‌کند؛ مدرسه همیشه از رکورد فعلی پایگاه داده خوانده می‌شود.
+  if (role === "admin") {
+    const admin = await pool.query("SELECT id FROM admins WHERE id = $1", [userId]);
+    return admin.rows[0]?.id ? String(admin.rows[0].id) : null;
   }
-  if (user.studentAccountId && /^\d+$/.test(String(user.studentAccountId))) {
-    const account = await pool.query("SELECT admin_id FROM student_accounts WHERE id = $1", [String(user.studentAccountId)]);
+
+  if (role === "teacher") {
+    const teacher = await pool.query(
+      "SELECT admin_id FROM teachers WHERE id = $1 AND admin_id IS NOT NULL AND COALESCE(is_active, TRUE) = TRUE",
+      [userId]
+    );
+    return teacher.rows[0]?.admin_id ? String(teacher.rows[0].admin_id) : null;
+  }
+
+  // حساب‌های جدید: شناسه حساب باید با شناسه هویت توکن یکی باشد.
+  if (user.studentAccountId !== undefined && user.studentAccountId !== null) {
+    const accountId = String(user.studentAccountId);
+    if (!/^\d+$/.test(accountId) || accountId !== userId) return null;
+    const account = await pool.query(
+      "SELECT admin_id FROM student_accounts WHERE id = $1",
+      [accountId]
+    );
     return account.rows[0]?.admin_id ? String(account.rows[0].admin_id) : null;
   }
-  // Legacy student tokens contain classId but do not contain studentAccountId.
-  // Never infer a new-account identity from a colliding numeric student id.
-  if (!user.classId || !/^\d+$/.test(String(user.classId))) return null;
-  const legacy = await pool.query("SELECT t.admin_id FROM students s JOIN classes c ON c.id = s.class_id JOIN teachers t ON t.id = c.teacher_id WHERE s.id = $1 AND s.class_id = $2 LIMIT 1", [userId, String(user.classId)]);
+
+  // حساب‌های قدیمی: عضویت دانش‌آموز و کلاس دقیقاً از DB تطبیق داده می‌شود.
+  const classId = String(user.classId ?? "");
+  if (!/^\d+$/.test(classId)) return null;
+  const legacy = await pool.query(
+    `SELECT t.admin_id
+       FROM students s
+       JOIN classes c ON c.id = s.class_id
+       JOIN teachers t ON t.id = c.teacher_id
+      WHERE s.id = $1 AND s.class_id = $2
+      LIMIT 1`,
+    [userId, classId]
+  );
   return legacy.rows[0]?.admin_id ? String(legacy.rows[0].admin_id) : null;
 }
 
@@ -405,6 +429,75 @@ app.put("/api/admin/feature-suggestions/:id", authMiddleware("admin"), checkAdmi
     return res.json({ ok: true, suggestion: result.rows[0] });
   } catch (error) {
     console.error("Update feature suggestion error:", error);
+    return res.status(500).json({ ok: false, error: "به‌روزرسانی پیشنهاد انجام نشد." });
+  }
+});
+
+// پنل مالک: مشاهده و رسیدگی سراسری به پیشنهادهای همه مدارس
+app.post("/api/owner/feature-suggestions", async (req, res) => {
+  if (!safeCompare(escapeStr(req.body?.ownerSecret), OWNER_SECRET)) {
+    return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
+  }
+  try {
+    const status = String(req.body?.status || "");
+    const schoolId = String(req.body?.schoolId || "");
+    const allowedStatuses = ["pending", "reviewing", "accepted", "rejected"];
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ ok: false, error: "فیلتر وضعیت معتبر نیست." });
+    }
+    if (schoolId && !/^\\d+$/.test(schoolId)) {
+      return res.status(400).json({ ok: false, error: "شناسه مدرسه معتبر نیست." });
+    }
+    const result = await pool.query(
+      `SELECT fs.id, fs.school_id, a.school_name, fs.user_id, fs.user_role,
+              fs.category, fs.title, fs.description, fs.status, fs.admin_note,
+              fs.created_at, fs.updated_at
+         FROM feature_suggestions fs
+         JOIN admins a ON a.id = fs.school_id
+        WHERE ($1 = '' OR fs.status = $1)
+          AND ($2 = '' OR fs.school_id::text = $2)
+        ORDER BY fs.created_at DESC
+        LIMIT 500`,
+      [status, schoolId]
+    );
+    return res.json({ ok: true, suggestions: result.rows });
+  } catch (error) {
+    console.error("Owner feature suggestions list error:", error);
+    return res.status(500).json({ ok: false, error: "دریافت پیشنهادها انجام نشد." });
+  }
+});
+
+app.put("/api/owner/feature-suggestions/:id", async (req, res) => {
+  if (!safeCompare(escapeStr(req.body?.ownerSecret), OWNER_SECRET)) {
+    return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
+  }
+  try {
+    const id = String(req.params.id || "");
+    if (!/^\\d+$/.test(id)) {
+      return res.status(400).json({ ok: false, error: "شناسه پیشنهاد نامعتبر است." });
+    }
+    const status = String(req.body?.status || "");
+    if (!["pending", "reviewing", "accepted", "rejected"].includes(status)) {
+      return res.status(400).json({ ok: false, error: "وضعیت انتخاب‌شده معتبر نیست." });
+    }
+    const note = String(req.body?.adminNote ?? "").trim();
+    if (note.length > 1000) {
+      return res.status(400).json({ ok: false, error: "پاسخ حداکثر ۱۰۰۰ نویسه است." });
+    }
+    const result = await pool.query(
+      `UPDATE feature_suggestions
+          SET status = $1, admin_note = $2, updated_at = NOW()
+        WHERE id = $3
+        RETURNING id, school_id, user_role, category, title, description,
+                  status, admin_note, created_at, updated_at`,
+      [status, note || null, id]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ ok: false, error: "پیشنهاد پیدا نشد." });
+    }
+    return res.json({ ok: true, suggestion: result.rows[0] });
+  } catch (error) {
+    console.error("Owner feature suggestion update error:", error);
     return res.status(500).json({ ok: false, error: "به‌روزرسانی پیشنهاد انجام نشد." });
   }
 });
