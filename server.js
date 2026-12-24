@@ -345,9 +345,14 @@ async function resolveSuggestionSchoolId(user) {
     const result = await pool.query("SELECT admin_id FROM teachers WHERE id = $1 AND COALESCE(is_active, TRUE) = TRUE", [userId]);
     return result.rows[0]?.admin_id ? String(result.rows[0].admin_id) : null;
   }
-  const account = await pool.query("SELECT admin_id FROM student_accounts WHERE id = $1", [userId]);
-  if (account.rows[0]?.admin_id) return String(account.rows[0].admin_id);
-  const legacy = await pool.query("SELECT t.admin_id FROM students s JOIN classes c ON c.id = s.class_id JOIN teachers t ON t.id = c.teacher_id WHERE s.id = $1 LIMIT 1", [userId]);
+  if (user.studentAccountId && /^\d+$/.test(String(user.studentAccountId))) {
+    const account = await pool.query("SELECT admin_id FROM student_accounts WHERE id = $1", [String(user.studentAccountId)]);
+    return account.rows[0]?.admin_id ? String(account.rows[0].admin_id) : null;
+  }
+  // Legacy student tokens contain classId but do not contain studentAccountId.
+  // Never infer a new-account identity from a colliding numeric student id.
+  if (!user.classId || !/^\d+$/.test(String(user.classId))) return null;
+  const legacy = await pool.query("SELECT t.admin_id FROM students s JOIN classes c ON c.id = s.class_id JOIN teachers t ON t.id = c.teacher_id WHERE s.id = $1 AND s.class_id = $2 LIMIT 1", [userId, String(user.classId)]);
   return legacy.rows[0]?.admin_id ? String(legacy.rows[0].admin_id) : null;
 }
 
