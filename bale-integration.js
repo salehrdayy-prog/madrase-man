@@ -69,6 +69,7 @@ const BUTTONS = {
   FEEDBACK_SUGGESTION: "💡 پیشنهاد قابلیت",
   FEEDBACK_OTHER: "📝 سایر موارد",
   OWNER_REPORTS: "📬 گزارش‌های کاربران",
+  FEATURE_SUGGESTIONS: "💡 پیشنهادهای قابلیت سامانه",
   WEBHOOK_FAILED: "🧰 وب‌هوک‌های ناموفق",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
@@ -367,6 +368,9 @@ function ownerMenu() {
       ],
       [
         { text: BUTTONS.OWNER_REPORTS }
+      ],
+      [
+        { text: BUTTONS.FEATURE_SUGGESTIONS }
       ],
       [
         { text: BUTTONS.WEBHOOK_FAILED }
@@ -2607,6 +2611,42 @@ async function showUserReports(pool, token, ownerId) {
     ownerMenu());
 }
 
+
+function featureSuggestionStatusLabel(status) {
+  return ({ pending: "در انتظار بررسی", reviewing: "در حال بررسی", accepted: "پذیرفته‌شده", rejected: "ردشده" })[status] || status;
+}
+async function showFeatureSuggestions(pool, token, ownerId) {
+  const result = await pool.query("SELECT fs.id, fs.school_id, a.school_name, fs.user_role, fs.category, fs.title, fs.description, fs.status FROM feature_suggestions fs JOIN admins a ON a.id=fs.school_id ORDER BY fs.created_at DESC LIMIT 10");
+  const lines = result.rows.map(item =>
+    "#" + item.id + " | " + featureSuggestionStatusLabel(item.status) + "\n" +
+    "مدرسه: " + String(item.school_name || "نامشخص").slice(0,100) + " (شناسه " + item.school_id + ")\n" +
+    "ثبت‌کننده: " + (({admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[item.user_role] || item.user_role) + " | دسته: " + item.category + "\n" +
+    "عنوان: " + String(item.title || "").slice(0,120) + "\n" +
+    "شرح: " + String(item.description || "").replace(/\s+/g," ").slice(0,160) + "\n" +
+    "جزئیات: /suggestion_" + item.id + " | بررسی: /suggestion_review_" + item.id + " | پذیرش: /suggestion_accept_" + item.id + " | رد: /suggestion_reject_" + item.id + " | پاسخ: /suggestion_reply_" + item.id
+  );
+  return sendMessage(token, ownerId, "💡 پیشنهادهای قابلیت (آخرین " + result.rows.length + " مورد)\n\n" + (lines.join("\n\n──────────\n\n") || "هنوز پیشنهادی ثبت نشده است."), ownerMenu());
+}
+async function showFeatureSuggestionDetail(pool, token, ownerId, id) {
+  const result = await pool.query("SELECT fs.id,fs.school_id,a.school_name,fs.user_role,fs.category,fs.title,fs.description,fs.status,fs.admin_note,fs.created_at FROM feature_suggestions fs JOIN admins a ON a.id=fs.school_id WHERE fs.id=$1 LIMIT 1",[id]);
+  if (!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد موردنظر پیدا نشد.",ownerMenu());
+  const item=result.rows[0];
+  return sendMessage(token,ownerId,
+    "💡 جزئیات پیشنهاد #"+item.id+"\n\nمدرسه: "+(item.school_name||"نامشخص")+" (شناسه "+item.school_id+")\nثبت‌کننده: "+(( {admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[item.user_role]||item.user_role)+"\nدسته: "+item.category+"\nوضعیت: "+featureSuggestionStatusLabel(item.status)+"\n\nعنوان:\n"+String(item.title||"").slice(0,250)+"\n\nشرح:\n"+String(item.description||"").slice(0,2000)+"\n\nپاسخ مالک:\n"+String(item.admin_note||"ثبت نشده").slice(0,800)+"\n\n/suggestion_review_"+item.id+" بررسی\n/suggestion_accept_"+item.id+" پذیرش\n/suggestion_reject_"+item.id+" رد\n/suggestion_reply_"+item.id+" پاسخ",ownerMenu());
+}
+async function setFeatureSuggestionStatus(pool,token,ownerId,id,status) {
+  if (!["reviewing","accepted","rejected"].includes(status)) return sendMessage(token,ownerId,"وضعیت نامعتبر است.",ownerMenu());
+  const result=await pool.query("UPDATE feature_suggestions SET status=$2,updated_at=NOW() WHERE id=$1 RETURNING id",[id,status]);
+  if(!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد پیدا نشد.",ownerMenu());
+  return sendMessage(token,ownerId,"وضعیت پیشنهاد #"+id+" به «"+featureSuggestionStatusLabel(status)+"» تغییر کرد.",ownerMenu());
+}
+async function startFeatureSuggestionReply(pool,token,ownerId,id) {
+  const result=await pool.query("SELECT id FROM feature_suggestions WHERE id=$1",[id]);
+  if(!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد پیدا نشد.",ownerMenu());
+  await setState(pool,ownerId,"owner_feature_suggestion_reply",{suggestionId:id});
+  return sendMessage(token,ownerId,"پاسخ مالک به پیشنهاد #"+id+" را بنویسید (حداکثر ۱۰۰۰ نویسه). برای لغو /cancel را بفرستید.",ownerMenu());
+}
+
 async function showUserReportDetail(pool, token, ownerId, reportId) {
   const result = await pool.query("SELECT * FROM bale_user_reports WHERE id=$1", [reportId]);
   if (!result.rows.length) return sendMessage(token, ownerId, "گزارش موردنظر پیدا نشد.", ownerMenu());
@@ -2728,6 +2768,13 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
   if (text === BUTTONS.OWNER_REPORTS || text === "/reports") {
     return showUserReports(pool, token, userId);
   }
+
+  if (text === BUTTONS.FEATURE_SUGGESTIONS || text === "/suggestions") return showFeatureSuggestions(pool, token, userId);
+  const sd = text.match(/^\/suggestion_(\d+)$/); if (sd) return showFeatureSuggestionDetail(pool, token, userId, Number(sd[1]));
+  const sr = text.match(/^\/suggestion_reply_(\d+)$/); if (sr) return startFeatureSuggestionReply(pool, token, userId, Number(sr[1]));
+  const sv = text.match(/^\/suggestion_review_(\d+)$/); if (sv) return setFeatureSuggestionStatus(pool, token, userId, Number(sv[1]), "reviewing");
+  const sa = text.match(/^\/suggestion_accept_(\d+)$/); if (sa) return setFeatureSuggestionStatus(pool, token, userId, Number(sa[1]), "accepted");
+  const sj = text.match(/^\/suggestion_reject_(\d+)$/); if (sj) return setFeatureSuggestionStatus(pool, token, userId, Number(sj[1]), "rejected");
 
   const reportDetailMatch = text.match(/^\/report_(\d+)$/);
   if (reportDetailMatch) return showUserReportDetail(pool, token, userId, Number(reportDetailMatch[1]));
@@ -3118,6 +3165,16 @@ async function handleTextState(pool, token, config, message, state) {
         : "درخواست خرید قبلی شما هنوز در حال بررسی است؛ لطفاً تا مشخص‌شدن نتیجه منتظر بمانید.";
       return sendMessage(token, userId, messageText, mainMenu(purchaseState));
     }
+  }
+
+  if (state.state === "owner_feature_suggestion_reply") {
+    if (userId !== String(config.ownerId)) return clearState(pool,userId);
+    const suggestionId=Number(state.data?.suggestionId);
+    if(!text || text.length>1000) return sendMessage(token,userId,"پاسخ باید بین ۱ تا ۱۰۰۰ نویسه باشد. دوباره بفرستید:",ownerMenu());
+    const updated=await pool.query("UPDATE feature_suggestions SET admin_note=$1,status=CASE WHEN status=$3 THEN $4 ELSE status END,updated_at=NOW() WHERE id=$2 RETURNING id",[text,suggestionId,"pending","reviewing"]);
+    await clearState(pool,userId);
+    if(!updated.rows.length) return sendMessage(token,userId,"پیشنهاد پیدا نشد.",ownerMenu());
+    return sendMessage(token,userId,"پاسخ مالک برای پیشنهاد #"+suggestionId+" ذخیره شد و در پنل سامانه دیده می‌شود.",ownerMenu());
   }
 
   if (state.state === "owner_report_reply") {
@@ -3847,6 +3904,8 @@ async function handleMessage(pool, config, update, message) {
       text.startsWith("/reply_") ||
       text.startsWith("/review_") ||
       text.startsWith("/resolve_") ||
+      text.startsWith("/suggestion_") ||
+      text === "/suggestions" ||
       text === "/reports" ||
       text === "/schools" ||
       text === "/users" ||
@@ -3875,6 +3934,7 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.RENEWALS ||
       text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.OWNER_REPORTS ||
+      text === BUTTONS.FEATURE_SUGGESTIONS ||
       text === BUTTONS.WEBHOOK_FAILED ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
@@ -4383,6 +4443,21 @@ export function createBaleRouter({ ownerSecret, pool }) {
 export async function sendBaleNotification(chatId, text) {
   const config = getConfig();
   return sendMessage(config.token, String(chatId), String(text));
+}
+
+export async function notifyOwnerAboutFeatureSuggestion(pool, suggestion) {
+  try {
+    const config=getConfig();
+    const school=await pool.query("SELECT school_name FROM admins WHERE id=$1",[String(suggestion.schoolId)]);
+    const schoolName=school.rows[0]?.school_name || "نامشخص";
+    const roleLabel=({admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[suggestion.role] || "کاربر";
+    const message="🆕 پیشنهاد قابلیت جدید ثبت شد\n\nشناسه: #"+suggestion.id+"\nمدرسه: "+String(schoolName).slice(0,100)+" (شناسه "+suggestion.schoolId+")\nثبت‌کننده: "+roleLabel+"\nعنوان: "+String(suggestion.title||"").slice(0,120)+"\nدسته: "+String(suggestion.category||"general")+"\n\nبرای مشاهده: /suggestion_"+suggestion.id+"\nفهرست همه پیشنهادها: /suggestions";
+    await sendMessage(config.token,String(config.ownerId),message,ownerMenu());
+    return true;
+  } catch(error) {
+    console.error("Owner feature suggestion notification failed:",error?.message||error);
+    return false;
+  }
 }
 
 export async function resolveBaleChatId(pool, { userId, schoolId, role }) {
