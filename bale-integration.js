@@ -1503,7 +1503,7 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     await sendMessage(
       token,
       userId,
-      `ارسال فاکتور با خطا مواجه شد.\\n${error.message}`
+      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
     );
 
     return false;
@@ -1514,7 +1514,7 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     await sendMessage(
       token,
       userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\\n\\n` +
+      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
       "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
     );
   } catch (error) {
