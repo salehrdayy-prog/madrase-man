@@ -2833,6 +2833,8 @@ async function handleUserMenu(pool, token, config, userId, text) {
 async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const requestId = Number(state.data?.requestId);
+  const receiptChatId = String(message.chat.id);
+  const receiptMessageId = normalizeMessageId(message.message_id);
 
   const hasPhoto =
     Array.isArray(message.photo) &&
@@ -2869,14 +2871,46 @@ async function handleReceipt(pool, token, config, message, state) {
      RETURNING id`,
     [
       requestId,
-      String(message.chat.id),
-      normalizeMessageId(message.message_id),
+      receiptChatId,
+      receiptMessageId,
       type,
       userId
     ]
   );
 
   if (!result.rows.length) {
+    // اگر Update قبلی پس از ثبت رسید و پیش از اعلان مالک متوقف شده باشد،
+    // همان پیام رسید را می‌توان دوباره پردازش کرد؛ رسید دیگری جایگزین نمی‌شود.
+    const existing = await pool.query(
+      `SELECT status, receipt_chat_id, receipt_message_id
+         FROM bale_payment_requests
+        WHERE id = $1 AND bale_user_id = $2`,
+      [requestId, userId]
+    );
+
+    const savedReceipt = existing.rows[0];
+    const isSameReceipt =
+      savedReceipt &&
+      savedReceipt.status === "pending_review" &&
+      String(savedReceipt.receipt_chat_id) === receiptChatId &&
+      String(savedReceipt.receipt_message_id) === String(receiptMessageId);
+
+    if (isSameReceipt) {
+      await notifyOwnerAboutReceipt(pool, token, requestId, config);
+
+      // پس از موفقیت اعلان مالک، state را پیش از پیام تأیید کاربر پاک می‌کنیم
+      // تا شکست پیام تأیید باعث ارسال دوباره اعلان مالک در retry نشود.
+      await clearState(pool, userId);
+
+      await sendMessage(
+        token,
+        userId,
+        "📨 رسید شما قبلاً ثبت شده است. اعلان آن برای مالک دوباره بررسی و ارسال شد.",
+        mainMenu(await getUserPurchaseState(pool, userId))
+      );
+      return;
+    }
+
     await clearState(pool, userId);
 
     return sendMessage(
@@ -2887,6 +2921,15 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
+  // state فقط پس از موفقیت اعلان مالک پاک می‌شود؛ اما پیش از پیام تأیید
+  // کاربر تا شکست پیام تأیید باعث تکرار اعلان مالک در webhook retry نشود.
+  await notifyOwnerAboutReceipt(
+    pool,
+    token,
+    requestId,
+    config
+  );
+
   await clearState(pool, userId);
 
   await sendMessage(
@@ -2894,13 +2937,6 @@ async function handleReceipt(pool, token, config, message, state) {
     userId,
     "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
     mainMenu(await getUserPurchaseState(pool, userId))
-  );
-
-  await notifyOwnerAboutReceipt(
-    pool,
-    token,
-    requestId,
-    config
   );
 }
 
