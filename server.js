@@ -398,12 +398,12 @@ app.post("/api/feature-suggestions", authMiddleware(), async (req, res) => {
     const ownerBaleId = process.env.BALE_OWNER_ID;
     if (ownerBaleId) {
       const roleLabel = ({ admin: "مدیر", teacher: "معلم", student: "دانش‌آموز" })[role] || role;
-      const ownerMessage = "🆕 پیشنهاد قابلیت جدید ثبت شد\\n\\nشناسه: #" + createdSuggestion.id +
-        "\\nشناسه مدرسه: " + schoolId + "\\nثبت‌کننده: " + roleLabel +
-        "\\nعنوان: " + title.slice(0, 120) +
-        "\\nدسته: " + category +
-        "\\n\\nبرای مشاهده و رسیدگی: /suggestion_" + createdSuggestion.id +
-        "\\nفهرست پیشنهادها: /suggestions";
+      const ownerMessage = "🆕 پیشنهاد قابلیت جدید ثبت شد\n\nشناسه: #" + createdSuggestion.id +
+        "\nشناسه مدرسه: " + schoolId + "\nثبت‌کننده: " + roleLabel +
+        "\nعنوان: " + title.slice(0, 120) +
+        "\nدسته: " + category +
+        "\n\nبرای مشاهده و رسیدگی: /suggestion_" + createdSuggestion.id +
+        "\nفهرست پیشنهادها: /suggestions";
       sendBaleNotification(ownerBaleId, ownerMessage).catch(error =>
         console.error("Owner suggestion notification error:", error?.message || error)
       );
