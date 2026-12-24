@@ -1458,28 +1458,31 @@ async function getInvoiceTemplate(pool) {
 }
 
 async function sendInvoiceToUser(pool, token, userId, requestId) {
-  const template = await getInvoiceTemplate(pool);
+  try {
+    const template = await getInvoiceTemplate(pool);
 
-  if (!template) {
-    await sendMessage(
-      token,
+    if (!template) {
+      try {
+        await sendMessage(
+          token,
+          userId,
+          "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+        );
+      } catch (notifyError) {
+        console.error("Missing invoice template notice failed:", notifyError?.message || notifyError);
+      }
+      return false;
+    }
+
+    // وضعیت دریافت رسید پیش از ارسال فاکتور ثبت می‌شود تا پس از ارسال موفق،
+    // کاربر حتی در صورت اختلال پیام توضیحی بتواند رسید را بفرستد.
+    await setState(
+      pool,
       userId,
-      "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+      "waiting_receipt",
+      { requestId }
     );
 
-    return false;
-  }
-
-  // وضعیت دریافت رسید را پیش از ارسال فاکتور ثبت می‌کنیم تا اگر فرایند
-  // بلافاصله پس از ارسال فاکتور متوقف شد، کاربر همچنان بتواند رسید را بفرستد.
-  await setState(
-    pool,
-    userId,
-    "waiting_receipt",
-    { requestId }
-  );
-
-  try {
     console.log("Forwarding invoice to manager:", {
       userId: String(userId),
       sourceChatId: template.chat_id,
@@ -1494,17 +1497,21 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       template.message_id
     );
   } catch (error) {
-    console.error("Invoice forwarding failed:", error);
+    console.error("Invoice preparation or forwarding failed:", error?.message || error);
 
     await clearState(pool, userId).catch(clearError => {
-      console.error("Failed to clear receipt state after invoice forwarding failure:", clearError?.message || clearError);
+      console.error("Failed to clear receipt state after invoice delivery failure:", clearError?.message || clearError);
     });
 
-    await sendMessage(
-      token,
-      userId,
-      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
-    );
+    try {
+      await sendMessage(
+        token,
+        userId,
+        "ارسال فاکتور با خطا مواجه شد. درخواست پرداخت ثبت نهایی نشده است."
+      );
+    } catch (notifyError) {
+      console.error("Invoice failure notice could not be delivered:", notifyError?.message || notifyError);
+    }
 
     return false;
   }
@@ -1514,7 +1521,7 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     await sendMessage(
       token,
       userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
+      "فاکتور اشتراک به مبلغ " + PRICE_TOMAN.toLocaleString("en-US") + " تومان ارسال شد.\n\n" +
       "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
     );
   } catch (error) {
