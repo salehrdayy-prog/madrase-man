@@ -1479,19 +1479,31 @@ async function getInvoiceTemplate(pool) {
 }
 
 async function sendInvoiceToUser(pool, token, userId, requestId) {
-  const template = await getInvoiceTemplate(pool);
+  try {
+    const template = await getInvoiceTemplate(pool);
 
-  if (!template) {
-    await sendMessage(
-      token,
+    if (!template) {
+      try {
+        await sendMessage(
+          token,
+          userId,
+          "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+        );
+      } catch (notifyError) {
+        console.error("Missing invoice template notice failed:", notifyError?.message || notifyError);
+      }
+      return false;
+    }
+
+    // وضعیت دریافت رسید پیش از ارسال فاکتور ثبت می‌شود تا پس از ارسال موفق،
+    // کاربر حتی در صورت اختلال پیام توضیحی بتواند رسید را بفرستد.
+    await setState(
+      pool,
       userId,
-      "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+      "waiting_receipt",
+      { requestId }
     );
 
-    return false;
-  }
-
-  try {
     console.log("Forwarding invoice to manager:", {
       userId: String(userId),
       sourceChatId: template.chat_id,
@@ -1505,35 +1517,40 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       String(template.chat_id),
       template.message_id
     );
-
-    await setState(
-      pool,
-      userId,
-      "waiting_receipt",
-      { requestId }
-    );
-
-    await sendMessage(
-      token,
-      userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
-      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
-    );
-
-    console.log("Invoice forwarded successfully:", requestId);
-
-    return true;
   } catch (error) {
-    console.error("Invoice forwarding failed:", error);
+    console.error("Invoice preparation or forwarding failed:", error?.message || error);
 
-    await sendMessage(
-      token,
-      userId,
-      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
-    );
+    await clearState(pool, userId).catch(clearError => {
+      console.error("Failed to clear receipt state after invoice delivery failure:", clearError?.message || clearError);
+    });
+
+    try {
+      await sendMessage(
+        token,
+        userId,
+        "ارسال فاکتور با خطا مواجه شد. درخواست پرداخت ثبت نهایی نشده است."
+      );
+    } catch (notifyError) {
+      console.error("Invoice failure notice could not be delivered:", notifyError?.message || notifyError);
+    }
 
     return false;
   }
+
+  // شکست پیام توضیحی نباید فاکتوری را که با موفقیت ارسال شده، ناموفق جلوه دهد.
+  try {
+    await sendMessage(
+      token,
+      userId,
+      "فاکتور اشتراک به مبلغ " + PRICE_TOMAN.toLocaleString("en-US") + " تومان ارسال شد.\n\n" +
+      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
+    );
+  } catch (error) {
+    console.error("Invoice delivery confirmation message failed:", error?.message || error);
+  }
+
+  console.log("Invoice forwarded successfully:", requestId);
+  return true;
 }
 
 async function sendTestInvoice(pool, token, ownerId) {
@@ -2894,6 +2911,8 @@ async function handleUserMenu(pool, token, config, userId, text) {
 async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const requestId = Number(state.data?.requestId);
+  const receiptChatId = String(message.chat.id);
+  const receiptMessageId = normalizeMessageId(message.message_id);
 
   const hasPhoto =
     Array.isArray(message.photo) &&
@@ -2930,14 +2949,46 @@ async function handleReceipt(pool, token, config, message, state) {
      RETURNING id`,
     [
       requestId,
-      String(message.chat.id),
-      normalizeMessageId(message.message_id),
+      receiptChatId,
+      receiptMessageId,
       type,
       userId
     ]
   );
 
   if (!result.rows.length) {
+    // اگر Update قبلی پس از ثبت رسید و پیش از اعلان مالک متوقف شده باشد،
+    // همان پیام رسید را می‌توان دوباره پردازش کرد؛ رسید دیگری جایگزین نمی‌شود.
+    const existing = await pool.query(
+      `SELECT status, receipt_chat_id, receipt_message_id
+         FROM bale_payment_requests
+        WHERE id = $1 AND bale_user_id = $2`,
+      [requestId, userId]
+    );
+
+    const savedReceipt = existing.rows[0];
+    const isSameReceipt =
+      savedReceipt &&
+      savedReceipt.status === "pending_review" &&
+      String(savedReceipt.receipt_chat_id) === receiptChatId &&
+      String(savedReceipt.receipt_message_id) === String(receiptMessageId);
+
+    if (isSameReceipt) {
+      await notifyOwnerAboutReceipt(pool, token, requestId, config);
+
+      // پس از موفقیت اعلان مالک، state را پیش از پیام تأیید کاربر پاک می‌کنیم
+      // تا شکست پیام تأیید باعث ارسال دوباره اعلان مالک در retry نشود.
+      await clearState(pool, userId);
+
+      await sendMessage(
+        token,
+        userId,
+        "📨 رسید شما قبلاً ثبت شده است. اعلان آن برای مالک دوباره بررسی و ارسال شد.",
+        mainMenu(await getUserPurchaseState(pool, userId))
+      );
+      return;
+    }
+
     await clearState(pool, userId);
 
     return sendMessage(
@@ -2948,6 +2999,15 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
+  // state فقط پس از موفقیت اعلان مالک پاک می‌شود؛ اما پیش از پیام تأیید
+  // کاربر تا شکست پیام تأیید باعث تکرار اعلان مالک در webhook retry نشود.
+  await notifyOwnerAboutReceipt(
+    pool,
+    token,
+    requestId,
+    config
+  );
+
   await clearState(pool, userId);
 
   await sendMessage(
@@ -2956,14 +3016,9 @@ async function handleReceipt(pool, token, config, message, state) {
     "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
     mainMenu(await getUserPurchaseState(pool, userId))
   );
-
-  await notifyOwnerAboutReceipt(
-    pool,
-    token,
-    requestId,
-    config
-  );
 }
+
+
 
 // ---------------------------------------------
 // پیام همگانی
@@ -3971,8 +4026,28 @@ export function createBaleRouter({ ownerSecret, pool }) {
     throw new Error("OWNER_SECRET تنظیم نشده است.");
   }
 
-  const config = getConfig();
   const router = express.Router();
+
+  let config;
+  try {
+    config = getConfig();
+  } catch (error) {
+    // بله یک اتصال اختیاری است؛ نبود تنظیمات آن نباید اجرای وب‌اپ مدرسه را متوقف کند.
+    console.warn("[Bale] Integration disabled:", error.message);
+
+    const unavailable = (_req, res) => res.status(503).json({
+      ok: false,
+      connected: false,
+      error: "اتصال ربات بله در حال حاضر پیکربندی نشده است. سرویس اصلی مدرسه فعال می‌ماند."
+    });
+
+    router.all("/api/owner/bale/status", unavailable);
+    router.all("/api/owner/bale/connect", unavailable);
+    router.all("/api/owner/bale/disconnect", unavailable);
+    router.all("/api/bale/webhook/:secret", unavailable);
+
+    return router;
+  }
 
   const dbReady = createTables(pool);
 
