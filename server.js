@@ -460,7 +460,7 @@ app.post("/api/owner/feature-suggestions", async (req, res) => {
     if (status && !allowedStatuses.includes(status)) {
       return res.status(400).json({ ok: false, error: "فیلتر وضعیت معتبر نیست." });
     }
-    if (schoolId && !/^\\d+$/.test(schoolId)) {
+    if (schoolId && !/^\d+$/.test(schoolId)) {
       return res.status(400).json({ ok: false, error: "شناسه مدرسه معتبر نیست." });
     }
     const result = await pool.query(
@@ -488,7 +488,7 @@ app.put("/api/owner/feature-suggestions/:id", async (req, res) => {
   }
   try {
     const id = String(req.params.id || "");
-    if (!/^\\d+$/.test(id)) {
+    if (!/^\d+$/.test(id)) {
       return res.status(400).json({ ok: false, error: "شناسه پیشنهاد نامعتبر است." });
     }
     const status = String(req.body?.status || "");
