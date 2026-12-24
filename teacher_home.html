@@ -72,6 +72,7 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
    <button class="btn-assignments" onclick="location.href='assignments.html'">📚 تکالیف</button>
    <button class="btn-events" onclick="location.href='events.html'">📅 رویدادها</button>
    <button class="btn-bale" onclick="openBaleConnect()">🔗 اتصال به بله</button>
+   <button class="btn-bale" onclick="openFeatureSuggestions()" style="background:#8957e5">💡 پیشنهاد قابلیت</button>
    <button class="btn-logout" onclick="logout()">🚪 خروج</button>
   </div>
  </div>
@@ -87,6 +88,18 @@ button.primary{padding:12px 20px;background:#238636;color:white;border:0;border-
   <button class="primary" onclick="generateBaleLinkCode()">ساخت کد اتصال</button>
   <div id="baleConnectionResult" style="margin-top:14px"></div>
   <p style="margin-top:12px"><a href="https://ble.ir/madrse_man" target="_blank" rel="noopener" style="color:#58a6ff">ورود به ربات بله</a></p>
+ </div>
+
+
+ <div class="admin-box" id="featureSuggestionsPanel" hidden>
+  <h3>💡 ثبت پیشنهاد قابلیت جدید</h3>
+  <p style="color:#8b949e;font-size:12px;line-height:1.9">اگر ایده‌ای برای بهترشدن سامانه دارید، برای مدیر مدرسه ارسال کنید.</p>
+  <input id="teacherSuggestionTitle" maxlength="120" placeholder="عنوان پیشنهاد" style="margin:8px 0">
+  <select id="teacherSuggestionCategory" style="margin-bottom:8px"><option value="general">عمومی</option><option value="education">آموزشی</option><option value="reports">گزارش‌ها</option><option value="assistant">دستیار هوشمند</option><option value="security">امنیت</option><option value="interface">ظاهر و رابط کاربری</option><option value="other">سایر</option></select>
+  <textarea id="teacherSuggestionDescription" maxlength="3000" rows="4" placeholder="توضیح کامل پیشنهاد (حداقل ۱۰ نویسه)" style="width:100%;padding:12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9"></textarea>
+  <button class="primary" onclick="submitTeacherSuggestion()" style="margin-top:8px">ارسال پیشنهاد</button>
+  <div id="teacherSuggestionResult" style="margin-top:10px"></div>
+  <div id="teacherMySuggestions" style="margin-top:12px"></div>
  </div>
 
  <div class="admin-box">
@@ -228,6 +241,33 @@ async function loadStudentGroups(){
   if(!data.ok){select.innerHTML='<option value="">دریافت پایه‌ها ناموفق بود</option>';return;}
   select.innerHTML='<option value="">-- انتخاب پایه/کلاس --</option>'+(data.groups||[]).map(g=>`<option value="${Number(g.id)}">${esc(g.name)} (${Number(g.student_count)||0} دانش‌آموز)</option>`).join('');
  }catch(e){select.innerHTML='<option value="">خطای دریافت پایه‌ها</option>';}
+}
+
+
+function openFeatureSuggestions(){
+ const panel=document.getElementById('featureSuggestionsPanel');panel.hidden=!panel.hidden;
+ if(!panel.hidden){panel.scrollIntoView({behavior:'smooth',block:'start'});loadTeacherSuggestions();}
+}
+async function submitTeacherSuggestion(){
+ const title=document.getElementById('teacherSuggestionTitle').value.trim();
+ const description=document.getElementById('teacherSuggestionDescription').value.trim();
+ const category=document.getElementById('teacherSuggestionCategory').value;
+ const result=document.getElementById('teacherSuggestionResult');result.textContent='در حال ارسال...';
+ try{
+  const res=await fetch(API_BASE+'/feature-suggestions',{method:'POST',headers:authHeaders(),body:JSON.stringify({title,description,category})});
+  const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'ارسال پیشنهاد ناموفق بود');
+  document.getElementById('teacherSuggestionTitle').value='';document.getElementById('teacherSuggestionDescription').value='';
+  result.textContent='پیشنهاد با موفقیت ثبت شد.';await loadTeacherSuggestions();
+ }catch(e){result.textContent=e.message;}
+}
+async function loadTeacherSuggestions(){
+ const box=document.getElementById('teacherMySuggestions');box.textContent='در حال دریافت وضعیت پیشنهادها...';
+ try{
+  const res=await fetch(API_BASE+'/feature-suggestions',{headers:authHeaders()});const data=await res.json();
+  if(!res.ok||!data.ok)throw new Error(data.error||'دریافت ناموفق بود');
+  const labels={pending:'در انتظار بررسی',reviewing:'در حال بررسی',accepted:'پذیرفته‌شده',rejected:'ردشده'};
+  box.innerHTML='<h4 style="color:#58a6ff;margin:8px 0">وضعیت پیشنهادهای من</h4>'+(data.suggestions.length?data.suggestions.map(s=>'<div style="border:1px solid #30363d;border-radius:8px;padding:10px;margin:8px 0"><b>'+esc(s.title)+'</b><p style="font-size:12px;color:#d29922;margin:5px 0">'+esc(labels[s.status]||s.status)+'</p>'+(s.admin_note?'<p style="font-size:12px;white-space:pre-wrap">پاسخ مدیر: '+esc(s.admin_note)+'</p>':'')+'</div>').join(''):'<p style="color:#8b949e">هنوز پیشنهادی ثبت نکرده‌اید.</p>');
+ }catch(e){box.textContent=e.message;}
 }
 
 async function loadClasses(){
