@@ -2898,14 +2898,16 @@ async function handleReceipt(pool, token, config, message, state) {
     if (isSameReceipt) {
       await notifyOwnerAboutReceipt(pool, token, requestId, config);
 
+      // پس از موفقیت اعلان مالک، state را پیش از پیام تأیید کاربر پاک می‌کنیم
+      // تا شکست پیام تأیید باعث ارسال دوباره اعلان مالک در retry نشود.
+      await clearState(pool, userId);
+
       await sendMessage(
         token,
         userId,
         "📨 رسید شما قبلاً ثبت شده است. اعلان آن برای مالک دوباره بررسی و ارسال شد.",
         mainMenu(await getUserPurchaseState(pool, userId))
       );
-
-      await clearState(pool, userId);
       return;
     }
 
@@ -2919,8 +2921,8 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
-  // اعلان مالک پیش از پاک‌کردن state انجام می‌شود تا خطای ارسال،
-  // امکان تلاش مجدد صف وب‌هوک را از بین نبرد.
+  // state فقط پس از موفقیت اعلان مالک پاک می‌شود؛ اما پیش از پیام تأیید
+  // کاربر تا شکست پیام تأیید باعث تکرار اعلان مالک در webhook retry نشود.
   await notifyOwnerAboutReceipt(
     pool,
     token,
@@ -2928,14 +2930,14 @@ async function handleReceipt(pool, token, config, message, state) {
     config
   );
 
+  await clearState(pool, userId);
+
   await sendMessage(
     token,
     userId,
     "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
     mainMenu(await getUserPurchaseState(pool, userId))
   );
-
-  await clearState(pool, userId);
 }
 
 // ---------------------------------------------
