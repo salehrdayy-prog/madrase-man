@@ -69,6 +69,7 @@ const BUTTONS = {
   FEEDBACK_SUGGESTION: "💡 پیشنهاد قابلیت",
   FEEDBACK_OTHER: "📝 سایر موارد",
   OWNER_REPORTS: "📬 گزارش‌های کاربران",
+  WEBHOOK_FAILED: "🧰 وب‌هوک‌های ناموفق",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
 
@@ -366,6 +367,9 @@ function ownerMenu() {
       ],
       [
         { text: BUTTONS.OWNER_REPORTS }
+      ],
+      [
+        { text: BUTTONS.WEBHOOK_FAILED }
       ],
       [
         { text: BUTTONS.REQUIRED_CHANNELS }
@@ -2601,6 +2605,46 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
     );
   }
 
+  if (text === BUTTONS.WEBHOOK_FAILED || text === "/webhook_failed") {
+    const failed = await pool.query(
+      "SELECT update_id, attempts, last_error, received_at FROM bale_webhook_updates WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 10"
+    );
+    if (!failed.rows.length) {
+      return sendMessage(token, userId, "✅ هیچ وب‌هوک ناموفقی در صف وجود ندارد.", ownerMenu());
+    }
+    const lines = failed.rows.map(item => {
+      const errorText = String(item.last_error || "بدون شرح خطا").split("\n")[0].slice(0, 180);
+      return "شناسه: " + item.update_id +
+        "\nتلاش‌ها: " + item.attempts +
+        "\nخطا: " + errorText +
+        "\nبرای تلاش مجدد: /webhook_retry_" + item.update_id;
+    });
+    return sendMessage(
+      token,
+      userId,
+      "🧰 وب‌هوک‌های ناموفق (حداکثر ۱۰ مورد اخیر)\n\n" + lines.join("\n\n──────────\n\n"),
+      ownerMenu()
+    );
+  }
+
+  const webhookRetryMatch = text.match(/^\/webhook_retry_(\d+)$/);
+  if (webhookRetryMatch) {
+    const updateId = webhookRetryMatch[1];
+    const retried = await pool.query(
+      "UPDATE bale_webhook_updates SET status='pending', attempts=0, next_attempt_at=NOW(), locked_at=NULL, processed_at=NULL, last_error=NULL, updated_at=NOW() WHERE update_id=$1 AND status='failed' RETURNING update_id",
+      [updateId]
+    );
+    if (!retried.rows.length) {
+      return sendMessage(token, userId, "وب‌هوک ناموفق با این شناسه پیدا نشد یا قبلاً دوباره در صف قرار گرفته است.", ownerMenu());
+    }
+    return sendMessage(
+      token,
+      userId,
+      "✅ وب‌هوک " + updateId + " دوباره در صف قرار گرفت. پردازش خودکار طی چند ثانیه انجام می‌شود.",
+      ownerMenu()
+    );
+  }
+
   if (text === BUTTONS.SCHOOLS || text === "/schools") {
     return showSchools(pool, token, userId);
   }
@@ -3716,7 +3760,9 @@ async function handleMessage(pool, config, update, message) {
       text === "/deleteadmin" ||
       text === "/settings" ||
       text === "/broadcast" ||
-      text === "/testinvoice"
+      text === "/testinvoice" ||
+      text === "/webhook_failed" ||
+      text.startsWith("/webhook_retry_")
     ) {
       return handleOwnerCommand(
         pool,
@@ -3734,6 +3780,7 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.RENEWALS ||
       text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.OWNER_REPORTS ||
+      text === BUTTONS.WEBHOOK_FAILED ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
       text === BUTTONS.MANAGER_PANEL ||
