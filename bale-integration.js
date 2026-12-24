@@ -3402,7 +3402,7 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
       );
     } else {
       accountCheck = await client.query(
-        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2 AND COALESCE(is_active, TRUE)=TRUE",
         [linkCode.user_id, linkCode.school_id]
       );
     }
