@@ -3907,8 +3907,28 @@ export function createBaleRouter({ ownerSecret, pool }) {
     throw new Error("OWNER_SECRET تنظیم نشده است.");
   }
 
-  const config = getConfig();
   const router = express.Router();
+
+  let config;
+  try {
+    config = getConfig();
+  } catch (error) {
+    // بله یک اتصال اختیاری است؛ نبود تنظیمات آن نباید اجرای وب‌اپ مدرسه را متوقف کند.
+    console.warn("[Bale] Integration disabled:", error.message);
+
+    const unavailable = (_req, res) => res.status(503).json({
+      ok: false,
+      connected: false,
+      error: "اتصال ربات بله در حال حاضر پیکربندی نشده است. سرویس اصلی مدرسه فعال می‌ماند."
+    });
+
+    router.all("/api/owner/bale/status", unavailable);
+    router.all("/api/owner/bale/connect", unavailable);
+    router.all("/api/owner/bale/disconnect", unavailable);
+    router.all("/api/bale/webhook/:secret", unavailable);
+
+    return router;
+  }
 
   const dbReady = createTables(pool);
 
