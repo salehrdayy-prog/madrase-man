@@ -2833,6 +2833,8 @@ async function handleUserMenu(pool, token, config, userId, text) {
 async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const requestId = Number(state.data?.requestId);
+  const receiptChatId = String(message.chat.id);
+  const receiptMessageId = normalizeMessageId(message.message_id);
 
   const hasPhoto =
     Array.isArray(message.photo) &&
@@ -2857,7 +2859,7 @@ async function handleReceipt(pool, token, config, message, state) {
       : "text";
 
   const result = await pool.query(
-    `UPDATE bale_payment_requests
+    \`UPDATE bale_payment_requests
      SET status = 'pending_review',
          receipt_chat_id = $2,
          receipt_message_id = $3,
@@ -2866,17 +2868,47 @@ async function handleReceipt(pool, token, config, message, state) {
      WHERE id = $1
        AND bale_user_id = $5
        AND status = 'awaiting_receipt'
-     RETURNING id`,
+     RETURNING id\`,
     [
       requestId,
-      String(message.chat.id),
-      normalizeMessageId(message.message_id),
+      receiptChatId,
+      receiptMessageId,
       type,
       userId
     ]
   );
 
   if (!result.rows.length) {
+    // اگر Update قبلی پس از ثبت رسید و پیش از اعلان مالک متوقف شده باشد،
+    // همان پیام رسید را می‌توان دوباره پردازش کرد؛ رسید دیگری جایگزین نمی‌شود.
+    const existing = await pool.query(
+      \`SELECT status, receipt_chat_id, receipt_message_id
+         FROM bale_payment_requests
+        WHERE id = $1 AND bale_user_id = $2\`,
+      [requestId, userId]
+    );
+
+    const savedReceipt = existing.rows[0];
+    const isSameReceipt =
+      savedReceipt &&
+      savedReceipt.status === "pending_review" &&
+      String(savedReceipt.receipt_chat_id) === receiptChatId &&
+      String(savedReceipt.receipt_message_id) === String(receiptMessageId);
+
+    if (isSameReceipt) {
+      await notifyOwnerAboutReceipt(pool, token, requestId, config);
+
+      await sendMessage(
+        token,
+        userId,
+        "📨 رسید شما قبلاً ثبت شده است. اعلان آن برای مالک دوباره بررسی و ارسال شد.",
+        mainMenu(await getUserPurchaseState(pool, userId))
+      );
+
+      await clearState(pool, userId);
+      return;
+    }
+
     await clearState(pool, userId);
 
     return sendMessage(
@@ -2887,7 +2919,14 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
-  await clearState(pool, userId);
+  // اعلان مالک پیش از پاک‌کردن state انجام می‌شود تا خطای ارسال،
+  // امکان تلاش مجدد صف وب‌هوک را از بین نبرد.
+  await notifyOwnerAboutReceipt(
+    pool,
+    token,
+    requestId,
+    config
+  );
 
   await sendMessage(
     token,
@@ -2896,12 +2935,7 @@ async function handleReceipt(pool, token, config, message, state) {
     mainMenu(await getUserPurchaseState(pool, userId))
   );
 
-  await notifyOwnerAboutReceipt(
-    pool,
-    token,
-    requestId,
-    config
-  );
+  await clearState(pool, userId);
 }
 
 // ---------------------------------------------
