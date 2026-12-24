@@ -270,6 +270,24 @@
             <div id="adminsListContent">در حال بارگذاری...</div>
             <button onclick="loadAdminsList()" style="background:#30363d; margin-top:10px;">🔄 بروزرسانی لیست</button>
             
+<!-- مدیریت سراسری پیشنهادهای قابلیت -->
+<div id="ownerFeatureSuggestionsPanel" style="margin-top:20px;border-top:2px solid #30363d;padding-top:15px;">
+  <h4 style="color:#d29922;margin-bottom:12px;">💡 مدیریت پیشنهادهای قابلیت همه مدارس</h4>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+    <select id="ownerSuggestionStatus" style="flex:1;min-width:150px;padding:9px;border-radius:8px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;">
+      <option value="">همه وضعیت‌ها</option>
+      <option value="pending">در انتظار بررسی</option>
+      <option value="reviewing">در حال بررسی</option>
+      <option value="accepted">پذیرفته‌شده</option>
+      <option value="rejected">ردشده</option>
+    </select>
+    <input id="ownerSuggestionSchoolId" inputmode="numeric" placeholder="شناسه مدرسه (اختیاری)" style="flex:1;min-width:150px;padding:9px;border-radius:8px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;">
+    <button type="button" onclick="loadOwnerFeatureSuggestions()" style="background:#1f6feb;">🔄 دریافت پیشنهادها</button>
+  </div>
+  <p id="ownerSuggestionMessage" role="status" style="font-size:12px;color:#d29922;"></p>
+  <div id="ownerFeatureSuggestionsList" aria-live="polite">برای مشاهده پیشنهادها، دکمه دریافت پیشنهادها را بزنید.</div>
+</div>
+
 <!-- مدیریت ربات بله -->
 <div style="margin-top:20px; border-top:2px solid #30363d; padding-top:15px;">
     <h4 style="color:#d29922; margin-bottom:12px;">
@@ -472,6 +490,99 @@
                 container.innerHTML = data.admins.map(admin => renderAdminCard(admin)).join('');
                 startTimers();
             } catch (err) { container.innerHTML = `<p style="color:#f85149; text-align:center;">خطای شبکه: ${err.message}</p>`; }
+        }
+
+        async function ownerSuggestionRequest(path, method, payload) {
+            if (!ownerSecretCache) throw new Error('ابتدا وارد پنل مالک شوید.');
+            const response = await fetch(`${API_BASE}${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...payload, ownerSecret: ownerSecretCache })
+            });
+            const data = await response.json().catch(() => ({ ok: false, error: 'پاسخ سرور قابل خواندن نیست.' }));
+            if (!response.ok || !data.ok) throw new Error(data.error || 'درخواست انجام نشد.');
+            return data;
+        }
+
+        async function loadOwnerFeatureSuggestions() {
+            const list = document.getElementById('ownerFeatureSuggestionsList');
+            const message = document.getElementById('ownerSuggestionMessage');
+            if (!ownerSecretCache) { message.textContent = 'ابتدا رمز مالک را وارد کنید.'; return; }
+            list.replaceChildren();
+            list.textContent = 'در حال دریافت پیشنهادها...';
+            message.textContent = '';
+            try {
+                const data = await ownerSuggestionRequest('/owner/feature-suggestions', 'POST', {
+                    status: document.getElementById('ownerSuggestionStatus').value,
+                    schoolId: document.getElementById('ownerSuggestionSchoolId').value.trim()
+                });
+                list.replaceChildren();
+                const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+                if (!suggestions.length) {
+                    list.textContent = 'پیشنهادی با این فیلتر پیدا نشد.';
+                    message.textContent = 'تعداد پیشنهادهای نمایش‌داده‌شده: ۰';
+                    return;
+                }
+                const labels = { pending: 'در انتظار بررسی', reviewing: 'در حال بررسی', accepted: 'پذیرفته‌شده', rejected: 'ردشده' };
+                for (const item of suggestions) {
+                    const card = document.createElement('article');
+                    card.style.cssText = 'background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:12px;margin:10px 0;';
+                    const heading = document.createElement('h5');
+                    heading.style.cssText = 'color:#f0c674;margin:0 0 8px;font-size:14px;';
+                    heading.textContent = '#' + item.id + ' — ' + (item.title || 'بدون عنوان');
+                    const meta = document.createElement('p');
+                    meta.style.cssText = 'font-size:11px;color:#8b949e;line-height:1.8;';
+                    meta.textContent = 'مدرسه: ' + (item.school_name || 'نامشخص') + ' | شناسه: ' + item.school_id +
+                        ' | ثبت‌کننده: ' + ({ admin: 'مدیر', teacher: 'معلم', student: 'دانش‌آموز' }[item.user_role] || item.user_role) +
+                        ' | دسته: ' + item.category + ' | وضعیت: ' + (labels[item.status] || item.status);
+                    const description = document.createElement('p');
+                    description.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:13px;';
+                    description.textContent = item.description || '';
+                    const noteLabel = document.createElement('label');
+                    noteLabel.textContent = 'پاسخ مالک (برای مدیر مدرسه و ثبت‌کننده قابل مشاهده است)';
+                    noteLabel.style.cssText = 'display:block;font-size:12px;margin:10px 0 5px;';
+                    const note = document.createElement('textarea');
+                    note.value = item.admin_note || '';
+                    note.maxLength = 1000;
+                    note.style.cssText = 'width:100%;min-height:75px;padding:9px;border-radius:8px;background:#161b22;color:#e6edf3;border:1px solid #30363d;';
+                    const statusLabel = document.createElement('label');
+                    statusLabel.textContent = 'وضعیت';
+                    statusLabel.style.cssText = 'display:block;font-size:12px;margin:10px 0 5px;';
+                    const status = document.createElement('select');
+                    status.style.cssText = 'width:100%;padding:9px;border-radius:8px;background:#161b22;color:#e6edf3;border:1px solid #30363d;';
+                    for (const [value, label] of Object.entries(labels)) {
+                        const option = document.createElement('option');
+                        option.value = value;
+                        option.textContent = label;
+                        status.appendChild(option);
+                    }
+                    status.value = item.status;
+                    const save = document.createElement('button');
+                    save.type = 'button';
+                    save.textContent = 'ذخیره پاسخ و وضعیت';
+                    save.style.cssText = 'margin-top:10px;background:#238636;';
+                    save.addEventListener('click', async () => {
+                        save.disabled = true;
+                        try {
+                            await ownerSuggestionRequest('/owner/feature-suggestions/' + encodeURIComponent(item.id), 'PUT', {
+                                status: status.value,
+                                adminNote: note.value
+                            });
+                            message.textContent = 'پیشنهاد #' + item.id + ' بروزرسانی شد.';
+                            await loadOwnerFeatureSuggestions();
+                        } catch (error) {
+                            message.textContent = error.message;
+                            save.disabled = false;
+                        }
+                    });
+                    card.append(heading, meta, description, noteLabel, note, statusLabel, status, save);
+                    list.appendChild(card);
+                }
+                message.textContent = 'تعداد پیشنهادهای نمایش‌داده‌شده: ' + suggestions.length;
+            } catch (error) {
+                list.textContent = error.message;
+                message.textContent = 'دریافت پیشنهادها ناموفق بود.';
+            }
         }
 
         function renderAdminCard(admin) {
