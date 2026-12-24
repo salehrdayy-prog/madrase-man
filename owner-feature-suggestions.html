@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>مدیریت سراسری پیشنهادهای قابلیت | مالک</title>
+<style>
+*{box-sizing:border-box;font-family:Tahoma,sans-serif}
+body{margin:0;background:#0d1117;color:#e6edf3;min-height:100vh;padding:18px}
+main{max-width:1100px;margin:auto}
+.panel{background:#161b22;border:1px solid #30363d;border-radius:14px;padding:18px;margin:14px 0}
+h1{font-size:21px;color:#d29922;margin:4px 0 8px}
+h2{font-size:16px;color:#58a6ff;margin:0 0 12px}
+p,small{line-height:1.9;color:#9da7b3}
+input,select,textarea{width:100%;padding:11px;border:1px solid #30363d;border-radius:8px;background:#0d1117;color:#e6edf3;font-size:14px}
+textarea{min-height:90px;resize:vertical}
+button{border:1px solid #3b82f6;border-radius:8px;padding:10px 14px;background:#1f6feb;color:white;cursor:pointer;font-size:13px}
+button.secondary{background:#30363d;border-color:#484f58}
+button.danger{background:#da3633;border-color:#f85149}
+button:disabled{opacity:.55;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.row>div{flex:1;min-width:170px}
+label{display:block;color:#9da7b3;font-size:12px;margin:0 0 6px}
+#app[hidden],#login[hidden]{display:none}
+.card{background:#0d1117;border:1px solid #30363d;border-radius:10px;padding:14px;margin:10px 0}
+.card-head{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.title{font-weight:bold;color:#f0c674}
+.meta{font-size:12px;color:#8b949e;margin:8px 0}
+.description{white-space:pre-wrap;line-height:1.9;overflow-wrap:anywhere}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.status{font-size:12px;padding:4px 8px;border:1px solid #484f58;border-radius:20px}
+#message{min-height:24px;color:#f0c674}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stats span{background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 12px;font-size:12px}
+@media(max-width:600px){body{padding:10px}.panel{padding:13px}h1{font-size:18px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>💡 مرکز سراسری پیشنهادهای قابلیت</h1>
+<p>ویژه مالک سامانه — مشاهده و رسیدگی به پیشنهادهای ثبت‌شده در تمام مدارس</p>
+</header>
+<section id="login" class="panel">
+<h2>ورود مالک</h2>
+<label for="ownerSecret">رمز مالک</label>
+<input id="ownerSecret" type="password" autocomplete="current-password" placeholder="رمز مالک را وارد کنید">
+<div class="actions"><button id="loginBtn" type="button">ورود و دریافت پیشنهادها</button></div>
+<p id="loginMessage" role="status"></p>
+<small>رمز مالک فقط برای درخواست‌های همین صفحه استفاده می‌شود و در نشانی صفحه ذخیره نمی‌شود.</small>
+</section>
+<section id="app" hidden>
+<section class="panel">
+<div class="row">
+<div><label for="statusFilter">وضعیت</label><select id="statusFilter"><option value="">همه وضعیت‌ها</option><option value="pending">در انتظار بررسی</option><option value="reviewing">در حال بررسی</option><option value="accepted">پذیرفته‌شده</option><option value="rejected">ردشده</option></select></div>
+<div><label for="schoolFilter">شناسه مدرسه (اختیاری)</label><input id="schoolFilter" inputmode="numeric" placeholder="همه مدارس"></div>
+<div><button id="refreshBtn" type="button">بروزرسانی فهرست</button> <button id="logoutBtn" class="secondary" type="button">خروج</button></div>
+</div>
+<div id="stats" class="stats" style="margin-top:12px"></div>
+<div id="message" role="status"></div>
+</section>
+<section class="panel">
+<h2>پیشنهادها</h2>
+<div id="suggestions">برای دریافت اطلاعات، بروزرسانی را بزنید.</div>
+</section>
+</section>
+</main>
+<script>
+(() => {
+'use strict';
+const API_BASE='https://madrase-man.onrender.com/api';
+const $=id=>document.getElementById(id);
+let ownerSecret='';
+const statusLabels={pending:'در انتظار بررسی',reviewing:'در حال بررسی',accepted:'پذیرفته‌شده',rejected:'ردشده'};
+function setMessage(message){$('message').textContent=message||'';}
+function make(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el;}
+async function request(path,body){
+ const response=await fetch(API_BASE+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,ownerSecret})});
+ const data=await response.json().catch(()=>({ok:false,error:'پاسخ سرور قابل خواندن نیست.'}));
+ if(!response.ok||!data.ok)throw new Error(data.error||'درخواست انجام نشد.');
+ return data;
+}
+async function loadSuggestions(){
+ setMessage('در حال دریافت پیشنهادها...');
+ $('suggestions').replaceChildren(make('p','', 'در حال بارگذاری...'));
+ try{
+  const data=await request('/owner/feature-suggestions',{status:$('statusFilter').value,schoolId:$('schoolFilter').value.trim()});
+  const list=Array.isArray(data.suggestions)?data.suggestions:[];
+  $('stats').replaceChildren(make('span','', 'تعداد نمایش‌داده‌شده: '+list.length),make('span','', 'حداکثر هر درخواست: ۵۰۰ مورد'));
+  const root=$('suggestions');root.replaceChildren();
+  if(!list.length){root.append(make('p','', 'پیشنهادی با این فیلتر پیدا نشد.'));setMessage('فهرست بروزرسانی شد.');return;}
+  for(const item of list){
+   const card=make('article','card');
+   const head=make('div','card-head');
+   head.append(make('div','title',item.title||'بدون عنوان'),make('span','status',statusLabels[item.status]||item.status));
+   card.append(head);
+   card.append(make('div','meta','مدرسه: '+(item.school_name||'نامشخص')+' | شناسه مدرسه: '+item.school_id+' | ثبت‌کننده: '+({admin:'مدیر',teacher:'معلم',student:'دانش‌آموز'}[item.user_role]||item.user_role)+' | دسته: '+item.category));
+   card.append(make('p','description',item.description||''));
+   const noteLabel=make('label','', 'پاسخ قابل مشاهده برای ثبت‌کننده');
+   const note=make('textarea');note.value=item.admin_note||'';note.maxLength=1000;
+   const statusLabel=make('label','', 'وضعیت رسیدگی');statusLabel.style.marginTop='10px';
+   const status=make('select');
+   for(const [value,label] of Object.entries(statusLabels)){const option=make('option','',label);option.value=value;status.append(option);}
+   status.value=item.status;
+   const actions=make('div','actions');
+   const save=make('button','', 'ذخیره پاسخ و وضعیت');
+   save.addEventListener('click',async()=>{
+    save.disabled=true;
+    try{await request('/owner/feature-suggestions/'+encodeURIComponent(item.id),{status:status.value,adminNote:note.value});setMessage('پیشنهاد شماره '+item.id+' بروزرسانی شد.');await loadSuggestions();}
+    catch(error){setMessage(error.message);save.disabled=false;}
+   });
+   actions.append(save);
+   card.append(noteLabel,note,statusLabel,status,actions);
+   root.append(card);
+  }
+  setMessage('فهرست بروزرسانی شد.');
+ }catch(error){setMessage(error.message);$('suggestions').replaceChildren(make('p','',error.message));}
+}
+$('loginBtn').addEventListener('click',async()=>{
+ const secret=$('ownerSecret').value;
+ if(!secret){$('loginMessage').textContent='رمز مالک را وارد کنید.';return;}
+ $('loginBtn').disabled=true;
+ try{
+  ownerSecret=secret;
+  await request('/owner/feature-suggestions',{status:'',schoolId:''});
+  $('login').hidden=true;$('app').hidden=false;
+  await loadSuggestions();
+ }catch(error){ownerSecret='';$('loginMessage').textContent=error.message;}
+ finally{$('loginBtn').disabled=false;}
+});
+$('refreshBtn').addEventListener('click',loadSuggestions);
+$('statusFilter').addEventListener('change',loadSuggestions);
+$('schoolFilter').addEventListener('keydown',event=>{if(event.key==='Enter')loadSuggestions();});
+$('logoutBtn').addEventListener('click',()=>{
+ ownerSecret='';$('ownerSecret').value='';$('app').hidden=true;$('login').hidden=false;$('loginMessage').textContent='از حساب مالک خارج شدید.';
+});
+$('ownerSecret').addEventListener('keydown',event=>{if(event.key==='Enter')$('loginBtn').click();});
+})();
+</script>
+</body>
+</html>

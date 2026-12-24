@@ -71,6 +71,7 @@ th{color:#d29922;background:#0d1117}
       <button class="menu-card" onclick="showAdminSection('addTeacherSection')"><span>➕</span><strong>افزودن معلم</strong><small>ساخت حساب کاربری معلم جدید</small></button>
       <button class="menu-card" onclick="openTeachersList()"><span>📋</span><strong>لیست معلمان</strong><small>مشاهده جزئیات، ویرایش و حذف معلمان</small></button>
       <button class="menu-card" onclick="showAdminSection('baleConnectSection')"><span>🔗</span><strong>اتصال به بله</strong><small>اتصال حساب مدیر به ربات بله</small></button>
+      <button class="menu-card" onclick="showAdminSection('featureSuggestionsSection')"><span>💡</span><strong>پیشنهادهای قابلیت</strong><small>بررسی و پاسخ به پیشنهادهای اعضای مدرسه</small></button>
     </div>
   </div>
   <section id="studentsSection" class="admin-section" hidden>
@@ -100,12 +101,19 @@ th{color:#d29922;background:#0d1117}
     <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
     <div class="admin-box"><h3>📋 لیست معلمان</h3><div id="teachersList" style="text-align:center;padding:15px;color:#58a6ff">برای دریافت فهرست آماده‌اید.</div></div>
   </section>
+  <section id="featureSuggestionsSection" class="admin-section" hidden>
+    <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
+    <div class="admin-box"><h3>💡 پیشنهادهای قابلیت جدید</h3><p style="color:#8b949e;font-size:12px;line-height:1.9">پیشنهادهای ثبت‌شده توسط دانش‌آموزان و معلمان مدرسه را بررسی کنید.</p><div id="adminSuggestionsList">در حال دریافت پیشنهادها...</div></div>
+  </section>
   <section id="baleConnectSection" class="admin-section" hidden>
     <button class="back-btn" onclick="showAdminHome()">→ بازگشت به صفحه اصلی</button>
     <div class="admin-box">
       <h3>🔗 اتصال حساب مدیر به ربات بله</h3>
       <p style="color:#8b949e;line-height:1.9;font-size:13px">برای اتصال، کد یک‌بارمصرف بسازید و آن را در گفت‌وگوی خصوصی ربات بله ارسال کنید. کد پس از ۱۰ دقیقه منقضی می‌شود.</p>
       <button class="primary" onclick="generateBaleLinkCode('admin')">ساخت کد اتصال</button>
+      <div id="baleConnectionStatus" style="margin-top:12px;padding:12px;border:1px solid #30363d;border-radius:10px;color:#8b949e">در حال بررسی وضعیت اتصال...</div>
+      <button type="button" onclick="disconnectBaleAccount()" style="margin-top:10px;background:#da3633;color:white;border:1px solid #f85149;border-radius:8px;padding:10px 14px;cursor:pointer">قطع اتصال حساب بله</button>
+      <button type="button" onclick="loadBaleConnectionStatus()" style="margin-top:10px;background:#21262d;color:#c9d1d9;border:1px solid #484f58;border-radius:8px;padding:10px 14px;cursor:pointer">بروزرسانی وضعیت اتصال</button>
       <div id="baleConnectionResult" style="margin-top:14px"></div>
       <p style="margin-top:12px"><a href="https://ble.ir/madrse_man" target="_blank" rel="noopener" style="color:#58a6ff">ورود به ربات بله</a></p>
     </div>
@@ -310,6 +318,55 @@ async function viewTeacherDetails(id){
   document.getElementById('detailsContent').innerHTML=html;
  }catch(e){document.getElementById('detailsContent').innerHTML=`<p style="color:#f85149">خطای شبکه: ${esc(e.message)}</p>`;}
 }
+
+async function loadAdminSuggestions(){
+ const box=document.getElementById('adminSuggestionsList');box.textContent='در حال دریافت پیشنهادها...';
+ try{
+  const res=await fetch(API_BASE+'/feature-suggestions',{headers:authHeaders()});const data=await res.json();
+  if(!res.ok||!data.ok)throw new Error(data.error||'دریافت پیشنهادها ناموفق بود');
+  if(!data.suggestions.length){box.innerHTML='<p style="color:#8b949e">هنوز پیشنهادی ثبت نشده است.</p>';return;}
+  const labels={pending:'در انتظار بررسی',reviewing:'در حال بررسی',accepted:'پذیرفته‌شده',rejected:'ردشده'};
+  box.innerHTML=data.suggestions.map(s=>'<article style="border:1px solid #30363d;border-radius:10px;padding:12px;margin:10px 0;background:#0d1117"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="color:#58a6ff">'+esc(s.title)+'</b><small>'+esc(labels[s.status]||s.status)+'</small></div><p style="font-size:11px;color:#d29922;margin:7px 0">ثبت‌کننده: '+esc(s.user_role==='student'?'دانش‌آموز':s.user_role==='teacher'?'معلم':'مدیر')+' • دسته: '+esc(s.category)+'</p><p style="white-space:pre-wrap;line-height:1.9;font-size:13px">'+esc(s.description)+'</p><textarea id="suggestion-note-'+Number(s.id)+'" rows="2" placeholder="پاسخ یا توضیح مدیر" style="width:100%;margin-top:9px;background:#161b22;color:#c9d1d9;border:1px solid #30363d;border-radius:7px;padding:9px">'+esc(s.admin_note||'')+'</textarea><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><select id="suggestion-status-'+Number(s.id)+'" style="flex:1;min-width:130px;background:#161b22;color:#c9d1d9;border:1px solid #30363d;border-radius:7px;padding:8px"><option value="pending" '+(s.status==='pending'?'selected':'')+'>در انتظار بررسی</option><option value="reviewing" '+(s.status==='reviewing'?'selected':'')+'>در حال بررسی</option><option value="accepted" '+(s.status==='accepted'?'selected':'')+'>پذیرفته‌شده</option><option value="rejected" '+(s.status==='rejected'?'selected':'')+'>ردشده</option></select><button class="primary" style="width:auto;padding:8px 14px" onclick="updateAdminSuggestion('+Number(s.id)+')">ذخیره وضعیت</button></div><small style="color:#8b949e">تاریخ ثبت: '+esc(new Date(s.created_at).toLocaleString('fa-IR'))+'</small></article>').join('');
+ }catch(e){box.innerHTML='<p style="color:#f85149">'+esc(e.message)+'</p>';}
+}
+async function updateAdminSuggestion(id){
+ const status=document.getElementById('suggestion-status-'+id).value;
+ const adminNote=document.getElementById('suggestion-note-'+id).value;
+ try{
+  const res=await fetch(API_BASE+'/admin/feature-suggestions/'+id,{method:'PUT',headers:authHeaders(),body:JSON.stringify({status,adminNote})});
+  const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'ذخیره انجام نشد');
+  await loadAdminSuggestions();alert('وضعیت پیشنهاد ذخیره شد.');
+ }catch(e){alert(e.message);}
+}
+
+async function loadBaleConnectionStatus(){
+ const target=document.getElementById('baleConnectionStatus');
+ if(!target)return;
+ target.textContent='در حال بررسی وضعیت اتصال...';
+ try{
+  const response=await fetch(API_BASE+'/bale/link-status',{headers:authHeaders()});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||'دریافت وضعیت اتصال ناموفق بود');
+  if(data.linked){
+   const linkedAt=data.linkedAt?new Date(data.linkedAt).toLocaleString('fa-IR'):'زمان اتصال ثبت نشده';
+   target.innerHTML='<span style="color:#3fb950;font-weight:bold">● حساب به ربات بله متصل است</span><p style="margin:6px 0 0;font-size:12px">زمان اتصال: '+esc(linkedAt)+'</p>';
+  }else{
+   target.innerHTML='<span style="color:#d29922;font-weight:bold">● حساب هنوز به ربات بله متصل نشده است</span>';
+  }
+ }catch(error){target.innerHTML='<span style="color:#f85149">'+esc(error.message)+'</span>';}
+}
+async function disconnectBaleAccount(){
+ if(!confirm('اتصال این حساب از ربات بله قطع شود؟ سوابق و تنظیمات حفظ می‌شوند؛ اعلان‌های در انتظار لغو خواهند شد.'))return;
+ const target=document.getElementById('baleConnectionStatus');
+ target.textContent='در حال قطع اتصال...';
+ try{
+  const response=await fetch(API_BASE+'/bale/link',{method:'DELETE',headers:authHeaders()});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.message||'قطع اتصال انجام نشد');
+  target.innerHTML='<span style="color:#3fb950">'+esc(data.message)+'</span>';
+  const result=document.getElementById('baleConnectionResult');if(result)result.textContent='';
+ }catch(error){target.innerHTML='<span style="color:#f85149">'+esc(error.message)+'</span>';}
+}
 function showAdminHome(){
  document.getElementById('adminHome').hidden=false;
  document.querySelectorAll('.admin-section').forEach(section=>section.hidden=true);
@@ -319,6 +376,8 @@ function showAdminSection(id){
  document.querySelectorAll('.admin-section').forEach(section=>section.hidden=section.id!==id);
  if(id==='studentsSection')loadStudentGroups();
  if(id==='teachersListSection')loadTeachers();
+ if(id==='baleConnectSection')loadBaleConnectionStatus();
+ if(id==='featureSuggestionsSection')loadAdminSuggestions();
 }
 function openTeachersList(){showAdminSection('teachersListSection');}
 

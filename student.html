@@ -60,6 +60,17 @@
         </div>
 
         <div class="admin-box">
+            <h3>💡 پیشنهاد قابلیت جدید</h3>
+            <p style="color:#8b949e;font-size:12px;line-height:1.9;margin-bottom:8px">ایده خود را برای بهترشدن سامانه با مدیر مدرسه به اشتراک بگذارید.</p>
+            <input id="studentSuggestionTitle" maxlength="120" placeholder="عنوان پیشنهاد" style="width:100%;padding:10px;margin:6px 0;background:#0d1117;border:1px solid #30363d;color:white;border-radius:7px">
+            <select id="studentSuggestionCategory" style="width:100%;padding:10px;margin:6px 0;background:#0d1117;border:1px solid #30363d;color:white;border-radius:7px"><option value="general">عمومی</option><option value="education">آموزشی</option><option value="reports">گزارش‌ها</option><option value="assistant">دستیار هوشمند</option><option value="security">امنیت</option><option value="interface">ظاهر و رابط کاربری</option><option value="other">سایر</option></select>
+            <textarea id="studentSuggestionDescription" maxlength="3000" rows="4" placeholder="توضیح کامل پیشنهاد (حداقل ۱۰ نویسه)" style="width:100%;padding:10px;margin:6px 0;background:#0d1117;border:1px solid #30363d;color:white;border-radius:7px"></textarea>
+            <button onclick="submitStudentSuggestion()" style="width:100%;padding:11px;background:#8957e5;color:white;border:1px solid #b69cff;border-radius:8px;cursor:pointer;font-family:inherit">ارسال پیشنهاد</button>
+            <div id="studentSuggestionResult" style="margin-top:8px;font-size:12px"></div>
+            <div id="studentMySuggestions" style="margin-top:10px"></div>
+        </div>
+
+        <div class="admin-box">
             <h3>📝 نمرات من</h3>
             <div id="gradesList"><p style="color:#58a6ff;">در حال بارگذاری...</p></div>
         </div>
@@ -94,7 +105,31 @@
             loadStudentClasses();
             loadGrades();
             loadAttendance();
+            loadStudentSuggestions();
         };
+
+
+        async function submitStudentSuggestion() {
+            const title=document.getElementById('studentSuggestionTitle').value.trim();
+            const description=document.getElementById('studentSuggestionDescription').value.trim();
+            const category=document.getElementById('studentSuggestionCategory').value;
+            const result=document.getElementById('studentSuggestionResult');result.textContent='در حال ارسال...';
+            try {
+                const res=await fetch(API_BASE+'/feature-suggestions',{method:'POST',headers:authHeaders(),body:JSON.stringify({title,description,category})});
+                const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'ارسال پیشنهاد ناموفق بود');
+                document.getElementById('studentSuggestionTitle').value='';document.getElementById('studentSuggestionDescription').value='';
+                result.textContent='پیشنهاد با موفقیت ثبت شد.';await loadStudentSuggestions();
+            } catch(error) { result.textContent=error.message; }
+        }
+        async function loadStudentSuggestions() {
+            const box=document.getElementById('studentMySuggestions');box.textContent='در حال دریافت وضعیت پیشنهادها...';
+            try {
+                const res=await fetch(API_BASE+'/feature-suggestions',{headers:authHeaders()});const data=await res.json();
+                if(!res.ok||!data.ok)throw new Error(data.error||'دریافت ناموفق بود');
+                const labels={pending:'در انتظار بررسی',reviewing:'در حال بررسی',accepted:'پذیرفته‌شده',rejected:'ردشده'};
+                box.innerHTML='<h4 style="color:#58a6ff;margin:8px 0">وضعیت پیشنهادهای من</h4>'+(data.suggestions.length?data.suggestions.map(s=>'<div style="border:1px solid #30363d;border-radius:8px;padding:9px;margin:7px 0"><b>'+escapeHtml(s.title)+'</b><p style="color:#d29922;font-size:12px;margin:5px 0">'+escapeHtml(labels[s.status]||s.status)+'</p>'+(s.admin_note?'<p style="font-size:12px;white-space:pre-wrap">پاسخ مدیر: '+escapeHtml(s.admin_note)+'</p>':'')+'</div>').join(''):'<p style="color:#8b949e">هنوز پیشنهادی ثبت نکرده‌اید.</p>');
+            } catch(error) { box.textContent=error.message; }
+        }
 
         async function loadStudentClasses() {
             const box=document.getElementById('studentClassesList');

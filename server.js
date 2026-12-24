@@ -34,7 +34,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const SUPABASE_DB_URL = process.env.SUPABASE_DB_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
-const OWNER_SECRET = process.env.OWNER_SECRET || "saleh1403";
+const OWNER_SECRET = process.env.OWNER_SECRET;
 
 // برای رمزهای قابل مشاهده، از کلید مستقل PASSWORD_ENCRYPTION_KEY استفاده کنید.
 // اگر تنظیم نشده باشد، کلید از JWT_SECRET مشتق می‌شود تا قابلیت‌ها از کار نیفتند.
@@ -238,6 +238,9 @@ const initDB = async () => {
       );
     `);
 
+    await pool.query("CREATE TABLE IF NOT EXISTS feature_suggestions (id BIGSERIAL PRIMARY KEY, school_id BIGINT NOT NULL REFERENCES admins(id) ON DELETE CASCADE, user_id TEXT NOT NULL, user_role VARCHAR(20) NOT NULL CHECK (user_role IN ('admin','teacher','student')), category VARCHAR(40) NOT NULL DEFAULT 'general', title VARCHAR(120) NOT NULL, description TEXT NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','reviewing','accepted','rejected')), admin_note VARCHAR(1000), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    await pool.query("CREATE INDEX IF NOT EXISTS idx_feature_suggestions_school_created ON feature_suggestions(school_id, created_at DESC)");
+    await pool.query("CREATE INDEX IF NOT EXISTS idx_feature_suggestions_owner_created ON feature_suggestions(school_id, user_role, user_id, created_at DESC)");
     console.log("✅ Tables & Migrations ready");
   } catch (e) {
     console.error("❌ Error in initDB:", e);
@@ -331,16 +334,209 @@ function authMiddleware(requiredRole) {
   };
 }
 
+// پیشنهاد قابلیت جدید توسط اعضای مدرسه
+async function resolveSuggestionSchoolId(user) {
+  const role = String(user?.role || "");
+  const userId = String(user?.id ?? "");
+  if (!/^\d+$/.test(userId) || !["admin", "teacher", "student"].includes(role)) return null;
+
+  // توکن فقط هویت را اثبات می‌کند؛ مدرسه همیشه از رکورد فعلی پایگاه داده خوانده می‌شود.
+  if (role === "admin") {
+    const admin = await pool.query("SELECT id FROM admins WHERE id = $1", [userId]);
+    return admin.rows[0]?.id ? String(admin.rows[0].id) : null;
+  }
+
+  if (role === "teacher") {
+    const teacher = await pool.query(
+      "SELECT admin_id FROM teachers WHERE id = $1 AND admin_id IS NOT NULL AND COALESCE(is_active, TRUE) = TRUE",
+      [userId]
+    );
+    return teacher.rows[0]?.admin_id ? String(teacher.rows[0].admin_id) : null;
+  }
+
+  // حساب‌های جدید: شناسه حساب باید با شناسه هویت توکن یکی باشد.
+  if (user.studentAccountId !== undefined && user.studentAccountId !== null) {
+    const accountId = String(user.studentAccountId);
+    if (!/^\d+$/.test(accountId) || accountId !== userId) return null;
+    const account = await pool.query(
+      "SELECT admin_id FROM student_accounts WHERE id = $1",
+      [accountId]
+    );
+    return account.rows[0]?.admin_id ? String(account.rows[0].admin_id) : null;
+  }
+
+  // حساب‌های قدیمی: عضویت دانش‌آموز و کلاس دقیقاً از DB تطبیق داده می‌شود.
+  const classId = String(user.classId ?? "");
+  if (!/^\d+$/.test(classId)) return null;
+  const legacy = await pool.query(
+    `SELECT t.admin_id
+       FROM students s
+       JOIN classes c ON c.id = s.class_id
+       JOIN teachers t ON t.id = c.teacher_id
+      WHERE s.id = $1 AND s.class_id = $2
+      LIMIT 1`,
+    [userId, classId]
+  );
+  return legacy.rows[0]?.admin_id ? String(legacy.rows[0].admin_id) : null;
+}
+
+app.post("/api/feature-suggestions", authMiddleware(), async (req, res) => {
+  try {
+    const role = String(req.user?.role || "");
+    if (!["admin", "teacher", "student"].includes(role)) return res.status(403).json({ ok: false, error: "نقش شما مجاز به ثبت پیشنهاد نیست." });
+    const title = String(req.body?.title ?? "").trim();
+    const description = String(req.body?.description ?? "").trim();
+    const categories = ["general", "education", "reports", "assistant", "security", "interface", "other"];
+    const category = categories.includes(String(req.body?.category || "")) ? String(req.body.category) : "general";
+    if (title.length < 4 || title.length > 120) return res.status(400).json({ ok: false, error: "عنوان باید بین ۴ تا ۱۲۰ نویسه باشد." });
+    if (description.length < 10 || description.length > 3000) return res.status(400).json({ ok: false, error: "توضیحات باید بین ۱۰ تا ۳۰۰۰ نویسه باشد." });
+    const schoolId = await resolveSuggestionSchoolId(req.user);
+    if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
+    const result = await pool.query("INSERT INTO feature_suggestions (school_id,user_id,user_role,category,title,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,category,title,description,status,admin_note,created_at,updated_at", [schoolId, String(req.user.id), role, category, title, description]);
+    const createdSuggestion = result.rows[0];
+    // اعلان مالک در ربات بله مستقل از پاسخ API اجرا می‌شود؛ نبود تنظیمات ربات ثبت پیشنهاد را ناموفق نمی‌کند.
+    const ownerBaleId = process.env.BALE_OWNER_ID;
+    if (ownerBaleId) {
+      const roleLabel = ({ admin: "مدیر", teacher: "معلم", student: "دانش‌آموز" })[role] || role;
+      const ownerMessage = "🆕 پیشنهاد قابلیت جدید ثبت شد\n\nشناسه: #" + createdSuggestion.id +
+        "\nشناسه مدرسه: " + schoolId + "\nثبت‌کننده: " + roleLabel +
+        "\nعنوان: " + title.slice(0, 120) +
+        "\nدسته: " + category +
+        "\n\nبرای مشاهده و رسیدگی: /suggestion_" + createdSuggestion.id +
+        "\nفهرست پیشنهادها: /suggestions";
+      sendBaleNotification(ownerBaleId, ownerMessage).catch(error =>
+        console.error("Owner suggestion notification error:", error?.message || error)
+      );
+    }
+    return res.status(201).json({ ok: true, suggestion: createdSuggestion });
+  } catch (error) {
+    console.error("Create feature suggestion error:", error);
+    return res.status(500).json({ ok: false, error: "ثبت پیشنهاد انجام نشد." });
+  }
+});
+
+app.get("/api/feature-suggestions", authMiddleware(), async (req, res) => {
+  try {
+    const role = String(req.user?.role || "");
+    if (!["admin", "teacher", "student"].includes(role)) return res.status(403).json({ ok: false, error: "دسترسی ندارید." });
+    const schoolId = await resolveSuggestionSchoolId(req.user);
+    if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
+    const result = role === "admin"
+      ? await pool.query("SELECT id,user_id,user_role,category,title,description,status,admin_note,created_at,updated_at FROM feature_suggestions WHERE school_id=$1 ORDER BY created_at DESC LIMIT 200", [schoolId])
+      : await pool.query("SELECT id,user_role,category,title,description,status,admin_note,created_at,updated_at FROM feature_suggestions WHERE school_id=$1 AND user_id=$2 AND user_role=$3 ORDER BY created_at DESC LIMIT 100", [schoolId, String(req.user.id), role]);
+    return res.json({ ok: true, suggestions: result.rows });
+  } catch (error) {
+    console.error("List feature suggestions error:", error);
+    return res.status(500).json({ ok: false, error: "دریافت پیشنهادها انجام نشد." });
+  }
+});
+
+app.put("/api/admin/feature-suggestions/:id", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!/^\d+$/.test(id)) return res.status(400).json({ ok: false, error: "شناسه پیشنهاد نامعتبر است." });
+    const status = String(req.body?.status || "");
+    if (!["pending", "reviewing", "accepted", "rejected"].includes(status)) return res.status(400).json({ ok: false, error: "وضعیت انتخاب‌شده معتبر نیست." });
+    const note = String(req.body?.adminNote ?? "").trim();
+    if (note.length > 1000) return res.status(400).json({ ok: false, error: "پاسخ مدیر حداکثر ۱۰۰۰ نویسه است." });
+    const result = await pool.query("UPDATE feature_suggestions SET status=$1,admin_note=$2,updated_at=NOW() WHERE id=$3 AND school_id=$4 RETURNING id,user_role,category,title,description,status,admin_note,created_at,updated_at", [status, note || null, id, String(req.user.id)]);
+    if (!result.rows.length) return res.status(404).json({ ok: false, error: "پیشنهاد در مدرسه شما پیدا نشد." });
+    return res.json({ ok: true, suggestion: result.rows[0] });
+  } catch (error) {
+    console.error("Update feature suggestion error:", error);
+    return res.status(500).json({ ok: false, error: "به‌روزرسانی پیشنهاد انجام نشد." });
+  }
+});
+
+// پنل مالک: مشاهده و رسیدگی سراسری به پیشنهادهای همه مدارس
+app.post("/api/owner/feature-suggestions", async (req, res) => {
+  if (!safeCompare(escapeStr(req.body?.ownerSecret), OWNER_SECRET)) {
+    return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
+  }
+  try {
+    const status = String(req.body?.status || "");
+    const schoolId = String(req.body?.schoolId || "");
+    const allowedStatuses = ["pending", "reviewing", "accepted", "rejected"];
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ ok: false, error: "فیلتر وضعیت معتبر نیست." });
+    }
+    if (schoolId && !/^\d+$/.test(schoolId)) {
+      return res.status(400).json({ ok: false, error: "شناسه مدرسه معتبر نیست." });
+    }
+    const result = await pool.query(
+      `SELECT fs.id, fs.school_id, a.school_name, fs.user_id, fs.user_role,
+              fs.category, fs.title, fs.description, fs.status, fs.admin_note,
+              fs.created_at, fs.updated_at
+         FROM feature_suggestions fs
+         JOIN admins a ON a.id = fs.school_id
+        WHERE ($1 = '' OR fs.status = $1)
+          AND ($2 = '' OR fs.school_id::text = $2)
+        ORDER BY fs.created_at DESC
+        LIMIT 500`,
+      [status, schoolId]
+    );
+    return res.json({ ok: true, suggestions: result.rows });
+  } catch (error) {
+    console.error("Owner feature suggestions list error:", error);
+    return res.status(500).json({ ok: false, error: "دریافت پیشنهادها انجام نشد." });
+  }
+});
+
+app.put("/api/owner/feature-suggestions/:id", async (req, res) => {
+  if (!safeCompare(escapeStr(req.body?.ownerSecret), OWNER_SECRET)) {
+    return res.status(403).json({ ok: false, error: "رمز مالک اشتباه است" });
+  }
+  try {
+    const id = String(req.params.id || "");
+    if (!/^\d+$/.test(id)) {
+      return res.status(400).json({ ok: false, error: "شناسه پیشنهاد نامعتبر است." });
+    }
+    const status = String(req.body?.status || "");
+    if (!["pending", "reviewing", "accepted", "rejected"].includes(status)) {
+      return res.status(400).json({ ok: false, error: "وضعیت انتخاب‌شده معتبر نیست." });
+    }
+    const note = String(req.body?.adminNote ?? "").trim();
+    if (note.length > 1000) {
+      return res.status(400).json({ ok: false, error: "پاسخ حداکثر ۱۰۰۰ نویسه است." });
+    }
+    const result = await pool.query(
+      `UPDATE feature_suggestions
+          SET status = $1, admin_note = $2, updated_at = NOW()
+        WHERE id = $3
+        RETURNING id, school_id, user_role, category, title, description,
+                  status, admin_note, created_at, updated_at`,
+      [status, note || null, id]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ ok: false, error: "پیشنهاد پیدا نشد." });
+    }
+    return res.json({ ok: true, suggestion: result.rows[0] });
+  } catch (error) {
+    console.error("Owner feature suggestion update error:", error);
+    return res.status(500).json({ ok: false, error: "به‌روزرسانی پیشنهاد انجام نشد." });
+  }
+});
+
 // احراز هویت دستیار روزانه: فقط مدیر و معلم با اشتراک معتبر
 function dailyAssistantAuth(req, res, next) {
   return authMiddleware()(req, res, async () => {
     try {
-      // تکمیل schoolId برای توکن‌های قدیمی صادرشده پیش از افزودن این فیلد
-      if (!req.user.schoolId && req.user.role === "admin") {
+      // schoolId همیشه از پایگاه داده/شناسه مدیر جاری تعیین می‌شود تا توکن قدیمی
+      // نتواند پس از جابه‌جایی حساب معلم، دسترسی مدرسه قبلی را حفظ کند.
+      if (req.user?.role === "admin") {
         req.user.schoolId = String(req.user.id);
-      } else if (!req.user.schoolId && req.user.role === "teacher") {
-        const school = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [req.user.id]);
-        if (school.rows[0]?.admin_id) req.user.schoolId = String(school.rows[0].admin_id);
+      } else if (req.user?.role === "teacher") {
+        const teacher = await pool.query(
+          "SELECT admin_id, COALESCE(is_active, TRUE) AS is_active FROM teachers WHERE id=$1",
+          [req.user.id]
+        );
+        if (!teacher.rows.length || !teacher.rows[0].admin_id) {
+          return res.status(401).json({ success: false, message: "حساب معلم معتبر نیست یا به مدرسه‌ای متصل نیست." });
+        }
+        if (!teacher.rows[0].is_active) {
+          return res.status(403).json({ success: false, message: "حساب معلم توسط مدیر مدرسه غیرفعال شده است." });
+        }
+        req.user.schoolId = String(teacher.rows[0].admin_id);
       }
     } catch (error) {
       console.error("Daily assistant school lookup error:", error);
@@ -437,6 +633,107 @@ app.post("/api/bale/link-code", dailyAssistantAuth, async (req, res) => {
   } catch (error) {
     console.error("Standalone Bale link code error:", error);
     return res.status(500).json({ success: false, message: "ساخت کد اتصال انجام نشد." });
+  }
+});
+
+// وضعیت اتصال حساب جاری به ربات بله
+app.get("/api/bale/link-status", dailyAssistantAuth, async (req, res) => {
+  try {
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    if (!["admin", "teacher"].includes(role)) {
+      return res.status(403).json({ success: false, message: "نقش حساب برای اتصال بله معتبر نیست." });
+    }
+
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [userId]);
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+    if (!schoolId) return res.status(400).json({ success: false, message: "اطلاعات مدرسه حساب کامل نیست." });
+
+    const result = await pool.query(
+      `SELECT linked_at FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+        LIMIT 1`,
+      [schoolId, userId, role]
+    );
+    return res.json({
+      success: true,
+      linked: result.rows.length > 0,
+      linkedAt: result.rows[0]?.linked_at || null
+    });
+  } catch (error) {
+    console.error("Bale link status error:", error);
+    return res.status(500).json({ success: false, message: "دریافت وضعیت اتصال انجام نشد." });
+  }
+});
+
+// قطع اتصال فقط برای حساب احراز هویت‌شده؛ سوابق، تنظیمات و اعلان‌های ارسال‌شده حفظ می‌شوند.
+app.delete("/api/bale/link", dailyAssistantAuth, async (req, res) => {
+  let client = null;
+  try {
+    client = await pool.connect();
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    if (!["admin", "teacher"].includes(role)) {
+      return res.status(403).json({ success: false, message: "نقش حساب برای قطع اتصال معتبر نیست." });
+    }
+
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await client.query("SELECT admin_id FROM teachers WHERE id=$1", [userId]);
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+    if (!schoolId) return res.status(400).json({ success: false, message: "اطلاعات مدرسه حساب کامل نیست." });
+
+    await client.query("BEGIN");
+    const linked = await client.query(
+      `SELECT bale_user_id FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+        FOR UPDATE`,
+      [schoolId, userId, role]
+    );
+    if (!linked.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "این حساب به ربات بله متصل نیست." });
+    }
+
+    const baleUserId = String(linked.rows[0].bale_user_id);
+    await client.query(
+      `DELETE FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3`,
+      [schoolId, userId, role]
+    );
+    await client.query(
+      `DELETE FROM bale_user_active_roles
+        WHERE bale_user_id=$1 AND school_id=$2 AND user_id=$3 AND role=$4`,
+      [baleUserId, schoolId, userId, role]
+    );
+    await client.query(
+      `UPDATE bale_notifications SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
+      [schoolId, userId, role]
+    );
+    await client.query(
+      `UPDATE bale_account_link_codes SET consumed_at=NOW()
+        WHERE school_id=$1 AND user_id=$2 AND role=$3 AND consumed_at IS NULL`,
+      [schoolId, userId, role]
+    );
+    await client.query("COMMIT");
+    return res.json({
+      success: true,
+      message: "اتصال این حساب قطع شد. سوابق و تنظیمات دستیار روزانه حفظ شده‌اند."
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("Bale unlink error:", error);
+    return res.status(500).json({ success: false, message: "قطع اتصال حساب انجام نشد." });
+  } finally {
+    client?.release();
   }
 });
 
