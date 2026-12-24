@@ -69,6 +69,8 @@ const BUTTONS = {
   FEEDBACK_SUGGESTION: "💡 پیشنهاد قابلیت",
   FEEDBACK_OTHER: "📝 سایر موارد",
   OWNER_REPORTS: "📬 گزارش‌های کاربران",
+  FEATURE_SUGGESTIONS: "💡 پیشنهادهای قابلیت سامانه",
+  WEBHOOK_FAILED: "🧰 وب‌هوک‌های ناموفق",
   OWNER_PANEL: "👑 پنل مالک",
   MANAGER_PANEL: "🧪 پنل مدیر",
 
@@ -368,6 +370,12 @@ function ownerMenu() {
         { text: BUTTONS.OWNER_REPORTS }
       ],
       [
+        { text: BUTTONS.FEATURE_SUGGESTIONS }
+      ],
+      [
+        { text: BUTTONS.WEBHOOK_FAILED }
+      ],
+      [
         { text: BUTTONS.REQUIRED_CHANNELS }
       ],
       [
@@ -560,11 +568,20 @@ async function getBaleLinkedActors(pool, baleUserId) {
     `SELECT school_id AS "schoolId", user_id AS "userId", role
        FROM bale_account_links
       WHERE bale_user_id=$1
-        AND (role='admin' OR EXISTS (
-          SELECT 1 FROM teachers t
-          WHERE t.id::text = bale_account_links.user_id
-            AND COALESCE(t.is_active, TRUE)=TRUE
-        ))
+        AND (
+          (role='admin' AND EXISTS (
+            SELECT 1 FROM admins a
+             WHERE a.id::text = bale_account_links.user_id
+               AND a.id = bale_account_links.school_id
+          ))
+          OR
+          (role='teacher' AND EXISTS (
+            SELECT 1 FROM teachers t
+             WHERE t.id::text = bale_account_links.user_id
+               AND t.admin_id = bale_account_links.school_id
+               AND COALESCE(t.is_active, TRUE)=TRUE
+          ))
+        )
       ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, school_id, user_id`,
     [String(baleUserId)]
   );
@@ -737,7 +754,7 @@ async function showDailySettings(pool, token, userId, actor) {
 async function showDailyAnnouncements(pool, token, userId, actor) {
   const notifications = await getNotifications(pool, actor, { limit: 15 });
   const lines = notifications.map(item =>
-    `${item.read_at ? "📖" : "🔔"} #${item.id} ${item.title}\n${item.message}`
+    `${item.read_at ? "📖 خوانده‌شده" : "🔔 خوانده‌نشده"} #${item.id} ${item.title}\n${item.message}${item.read_at ? "" : `\nبرای ثبت مطالعه: /daily_read_${item.id}`}`
   );
   const keyboard = actor.role === "admin"
     ? { keyboard: [[{ text: BUTTONS.DAILY_SEND_ANNOUNCEMENT }], [{ text: BUTTONS.DAILY_BACK }]], resize_keyboard: true, is_persistent: true }
@@ -789,6 +806,18 @@ async function updateManagedTeacherStatus(pool, token, userId, actor, teacherId,
     [active, teacherId, actor.schoolId]
   );
   if (!result.rows.length) return sendMessage(token, userId, "معلم پیدا نشد یا متعلق به مدرسه شما نیست.", teacherManagementMenu());
+
+  // اعلان‌های زمان‌بندی‌شده معلم غیرفعال نباید پس از غیرفعال‌سازی به بله ارسال شوند.
+  if (!active) {
+    await pool.query(
+      `UPDATE bale_notifications
+          SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role='teacher'
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
+      [actor.schoolId, String(teacherId)]
+    );
+  }
+
   await pool.query(
     `INSERT INTO bale_teacher_management_logs(admin_id,teacher_id,performed_by_bale_user_id,action,details)
      VALUES($1,$2,$3,$4,$5::jsonb)`,
@@ -1019,6 +1048,14 @@ async function handleDailyAssistantMenu(pool, token, userId, actor, text, messag
     const updated = await updateAttendanceReminderSettings(pool, actor, { enabled: !settings.enabled, reminderTime: String(settings.reminder_time).slice(0,5), weekdays: settings.weekdays });
     return sendMessage(token, userId, `✅ یادآور حضور و غیاب ${updated.enabled ? "روشن" : "خاموش"} شد.`, dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
   }
+  const readMatch = text.match(/^\/daily_read_(\d+)$/);
+  if (readMatch) {
+    const notification = await markNotificationRead(pool, actor, Number(readMatch[1]));
+    return sendMessage(token, userId,
+      `✅ اعلان «${notification.title}» به‌عنوان خوانده‌شده ثبت شد.`,
+      dailyAssistantMenu(actor.role, await getUserPurchaseState(pool, userId)));
+  }
+
   const doneMatch = text.match(/^\/daily_done_(\d+)$/);
   if (doneMatch) {
     const task = await completeDailyTask(pool, actor, Number(doneMatch[1]));
@@ -1043,6 +1080,23 @@ async function createTables(pool) {
       data JSONB DEFAULT '{}'::jsonb,
       updated_at TIMESTAMP DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS bale_webhook_updates (
+      update_id BIGINT PRIMARY KEY,
+      payload JSONB NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'processing', 'completed', 'failed')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      locked_at TIMESTAMPTZ,
+      processed_at TIMESTAMPTZ,
+      last_error TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bale_webhook_updates_queue
+      ON bale_webhook_updates (status, next_attempt_at, received_at);
 
     CREATE TABLE IF NOT EXISTS bale_payment_templates (
       id BIGSERIAL PRIMARY KEY,
@@ -1458,19 +1512,31 @@ async function getInvoiceTemplate(pool) {
 }
 
 async function sendInvoiceToUser(pool, token, userId, requestId) {
-  const template = await getInvoiceTemplate(pool);
+  try {
+    const template = await getInvoiceTemplate(pool);
 
-  if (!template) {
-    await sendMessage(
-      token,
+    if (!template) {
+      try {
+        await sendMessage(
+          token,
+          userId,
+          "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+        );
+      } catch (notifyError) {
+        console.error("Missing invoice template notice failed:", notifyError?.message || notifyError);
+      }
+      return false;
+    }
+
+    // وضعیت دریافت رسید پیش از ارسال فاکتور ثبت می‌شود تا پس از ارسال موفق،
+    // کاربر حتی در صورت اختلال پیام توضیحی بتواند رسید را بفرستد.
+    await setState(
+      pool,
       userId,
-      "هنوز فاکتور پرداخت توسط مالک ثبت نشده است."
+      "waiting_receipt",
+      { requestId }
     );
 
-    return false;
-  }
-
-  try {
     console.log("Forwarding invoice to manager:", {
       userId: String(userId),
       sourceChatId: template.chat_id,
@@ -1484,35 +1550,40 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       String(template.chat_id),
       template.message_id
     );
-
-    await setState(
-      pool,
-      userId,
-      "waiting_receipt",
-      { requestId }
-    );
-
-    await sendMessage(
-      token,
-      userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
-      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
-    );
-
-    console.log("Invoice forwarded successfully:", requestId);
-
-    return true;
   } catch (error) {
-    console.error("Invoice forwarding failed:", error);
+    console.error("Invoice preparation or forwarding failed:", error?.message || error);
 
-    await sendMessage(
-      token,
-      userId,
-      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
-    );
+    await clearState(pool, userId).catch(clearError => {
+      console.error("Failed to clear receipt state after invoice delivery failure:", clearError?.message || clearError);
+    });
+
+    try {
+      await sendMessage(
+        token,
+        userId,
+        "ارسال فاکتور با خطا مواجه شد. درخواست پرداخت ثبت نهایی نشده است."
+      );
+    } catch (notifyError) {
+      console.error("Invoice failure notice could not be delivered:", notifyError?.message || notifyError);
+    }
 
     return false;
   }
+
+  // شکست پیام توضیحی نباید فاکتوری را که با موفقیت ارسال شده، ناموفق جلوه دهد.
+  try {
+    await sendMessage(
+      token,
+      userId,
+      "فاکتور اشتراک به مبلغ " + PRICE_TOMAN.toLocaleString("en-US") + " تومان ارسال شد.\n\n" +
+      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
+    );
+  } catch (error) {
+    console.error("Invoice delivery confirmation message failed:", error?.message || error);
+  }
+
+  console.log("Invoice forwarded successfully:", requestId);
+  return true;
 }
 
 async function sendTestInvoice(pool, token, ownerId) {
@@ -2540,6 +2611,42 @@ async function showUserReports(pool, token, ownerId) {
     ownerMenu());
 }
 
+
+function featureSuggestionStatusLabel(status) {
+  return ({ pending: "در انتظار بررسی", reviewing: "در حال بررسی", accepted: "پذیرفته‌شده", rejected: "ردشده" })[status] || status;
+}
+async function showFeatureSuggestions(pool, token, ownerId) {
+  const result = await pool.query("SELECT fs.id, fs.school_id, a.school_name, fs.user_role, fs.category, fs.title, fs.description, fs.status FROM feature_suggestions fs JOIN admins a ON a.id=fs.school_id ORDER BY fs.created_at DESC LIMIT 10");
+  const lines = result.rows.map(item =>
+    "#" + item.id + " | " + featureSuggestionStatusLabel(item.status) + "\n" +
+    "مدرسه: " + String(item.school_name || "نامشخص").slice(0,100) + " (شناسه " + item.school_id + ")\n" +
+    "ثبت‌کننده: " + (({admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[item.user_role] || item.user_role) + " | دسته: " + item.category + "\n" +
+    "عنوان: " + String(item.title || "").slice(0,120) + "\n" +
+    "شرح: " + String(item.description || "").replace(/\s+/g," ").slice(0,160) + "\n" +
+    "جزئیات: /suggestion_" + item.id + " | بررسی: /suggestion_review_" + item.id + " | پذیرش: /suggestion_accept_" + item.id + " | رد: /suggestion_reject_" + item.id + " | پاسخ: /suggestion_reply_" + item.id
+  );
+  return sendMessage(token, ownerId, "💡 پیشنهادهای قابلیت (آخرین " + result.rows.length + " مورد)\n\n" + (lines.join("\n\n──────────\n\n") || "هنوز پیشنهادی ثبت نشده است."), ownerMenu());
+}
+async function showFeatureSuggestionDetail(pool, token, ownerId, id) {
+  const result = await pool.query("SELECT fs.id,fs.school_id,a.school_name,fs.user_role,fs.category,fs.title,fs.description,fs.status,fs.admin_note,fs.created_at FROM feature_suggestions fs JOIN admins a ON a.id=fs.school_id WHERE fs.id=$1 LIMIT 1",[id]);
+  if (!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد موردنظر پیدا نشد.",ownerMenu());
+  const item=result.rows[0];
+  return sendMessage(token,ownerId,
+    "💡 جزئیات پیشنهاد #"+item.id+"\n\nمدرسه: "+(item.school_name||"نامشخص")+" (شناسه "+item.school_id+")\nثبت‌کننده: "+(( {admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[item.user_role]||item.user_role)+"\nدسته: "+item.category+"\nوضعیت: "+featureSuggestionStatusLabel(item.status)+"\n\nعنوان:\n"+String(item.title||"").slice(0,250)+"\n\nشرح:\n"+String(item.description||"").slice(0,2000)+"\n\nپاسخ مالک:\n"+String(item.admin_note||"ثبت نشده").slice(0,800)+"\n\n/suggestion_review_"+item.id+" بررسی\n/suggestion_accept_"+item.id+" پذیرش\n/suggestion_reject_"+item.id+" رد\n/suggestion_reply_"+item.id+" پاسخ",ownerMenu());
+}
+async function setFeatureSuggestionStatus(pool,token,ownerId,id,status) {
+  if (!["reviewing","accepted","rejected"].includes(status)) return sendMessage(token,ownerId,"وضعیت نامعتبر است.",ownerMenu());
+  const result=await pool.query("UPDATE feature_suggestions SET status=$2,updated_at=NOW() WHERE id=$1 RETURNING id",[id,status]);
+  if(!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد پیدا نشد.",ownerMenu());
+  return sendMessage(token,ownerId,"وضعیت پیشنهاد #"+id+" به «"+featureSuggestionStatusLabel(status)+"» تغییر کرد.",ownerMenu());
+}
+async function startFeatureSuggestionReply(pool,token,ownerId,id) {
+  const result=await pool.query("SELECT id FROM feature_suggestions WHERE id=$1",[id]);
+  if(!result.rows.length) return sendMessage(token,ownerId,"پیشنهاد پیدا نشد.",ownerMenu());
+  await setState(pool,ownerId,"owner_feature_suggestion_reply",{suggestionId:id});
+  return sendMessage(token,ownerId,"پاسخ مالک به پیشنهاد #"+id+" را بنویسید (حداکثر ۱۰۰۰ نویسه). برای لغو /cancel را بفرستید.",ownerMenu());
+}
+
 async function showUserReportDetail(pool, token, ownerId, reportId) {
   const result = await pool.query("SELECT * FROM bale_user_reports WHERE id=$1", [reportId]);
   if (!result.rows.length) return sendMessage(token, ownerId, "گزارش موردنظر پیدا نشد.", ownerMenu());
@@ -2584,6 +2691,46 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
     );
   }
 
+  if (text === BUTTONS.WEBHOOK_FAILED || text === "/webhook_failed") {
+    const failed = await pool.query(
+      "SELECT update_id, attempts, last_error, received_at FROM bale_webhook_updates WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 10"
+    );
+    if (!failed.rows.length) {
+      return sendMessage(token, userId, "✅ هیچ وب‌هوک ناموفقی در صف وجود ندارد.", ownerMenu());
+    }
+    const lines = failed.rows.map(item => {
+      const errorText = String(item.last_error || "بدون شرح خطا").split("\n")[0].slice(0, 180);
+      return "شناسه: " + item.update_id +
+        "\nتلاش‌ها: " + item.attempts +
+        "\nخطا: " + errorText +
+        "\nبرای تلاش مجدد: /webhook_retry_" + item.update_id;
+    });
+    return sendMessage(
+      token,
+      userId,
+      "🧰 وب‌هوک‌های ناموفق (حداکثر ۱۰ مورد اخیر)\n\n" + lines.join("\n\n──────────\n\n"),
+      ownerMenu()
+    );
+  }
+
+  const webhookRetryMatch = text.match(/^\/webhook_retry_(\d+)$/);
+  if (webhookRetryMatch) {
+    const updateId = webhookRetryMatch[1];
+    const retried = await pool.query(
+      "UPDATE bale_webhook_updates SET status='pending', attempts=0, next_attempt_at=NOW(), locked_at=NULL, processed_at=NULL, last_error=NULL, updated_at=NOW() WHERE update_id=$1 AND status='failed' RETURNING update_id",
+      [updateId]
+    );
+    if (!retried.rows.length) {
+      return sendMessage(token, userId, "وب‌هوک ناموفق با این شناسه پیدا نشد یا قبلاً دوباره در صف قرار گرفته است.", ownerMenu());
+    }
+    return sendMessage(
+      token,
+      userId,
+      "✅ وب‌هوک " + updateId + " دوباره در صف قرار گرفت. پردازش خودکار طی چند ثانیه انجام می‌شود.",
+      ownerMenu()
+    );
+  }
+
   if (text === BUTTONS.SCHOOLS || text === "/schools") {
     return showSchools(pool, token, userId);
   }
@@ -2621,6 +2768,13 @@ async function handleOwnerCommand(pool, token, config, text, userId) {
   if (text === BUTTONS.OWNER_REPORTS || text === "/reports") {
     return showUserReports(pool, token, userId);
   }
+
+  if (text === BUTTONS.FEATURE_SUGGESTIONS || text === "/suggestions") return showFeatureSuggestions(pool, token, userId);
+  const sd = text.match(/^\/suggestion_(\d+)$/); if (sd) return showFeatureSuggestionDetail(pool, token, userId, Number(sd[1]));
+  const sr = text.match(/^\/suggestion_reply_(\d+)$/); if (sr) return startFeatureSuggestionReply(pool, token, userId, Number(sr[1]));
+  const sv = text.match(/^\/suggestion_review_(\d+)$/); if (sv) return setFeatureSuggestionStatus(pool, token, userId, Number(sv[1]), "reviewing");
+  const sa = text.match(/^\/suggestion_accept_(\d+)$/); if (sa) return setFeatureSuggestionStatus(pool, token, userId, Number(sa[1]), "accepted");
+  const sj = text.match(/^\/suggestion_reject_(\d+)$/); if (sj) return setFeatureSuggestionStatus(pool, token, userId, Number(sj[1]), "rejected");
 
   const reportDetailMatch = text.match(/^\/report_(\d+)$/);
   if (reportDetailMatch) return showUserReportDetail(pool, token, userId, Number(reportDetailMatch[1]));
@@ -2833,6 +2987,8 @@ async function handleUserMenu(pool, token, config, userId, text) {
 async function handleReceipt(pool, token, config, message, state) {
   const userId = String(message.from.id);
   const requestId = Number(state.data?.requestId);
+  const receiptChatId = String(message.chat.id);
+  const receiptMessageId = normalizeMessageId(message.message_id);
 
   const hasPhoto =
     Array.isArray(message.photo) &&
@@ -2869,14 +3025,46 @@ async function handleReceipt(pool, token, config, message, state) {
      RETURNING id`,
     [
       requestId,
-      String(message.chat.id),
-      normalizeMessageId(message.message_id),
+      receiptChatId,
+      receiptMessageId,
       type,
       userId
     ]
   );
 
   if (!result.rows.length) {
+    // اگر Update قبلی پس از ثبت رسید و پیش از اعلان مالک متوقف شده باشد،
+    // همان پیام رسید را می‌توان دوباره پردازش کرد؛ رسید دیگری جایگزین نمی‌شود.
+    const existing = await pool.query(
+      `SELECT status, receipt_chat_id, receipt_message_id
+         FROM bale_payment_requests
+        WHERE id = $1 AND bale_user_id = $2`,
+      [requestId, userId]
+    );
+
+    const savedReceipt = existing.rows[0];
+    const isSameReceipt =
+      savedReceipt &&
+      savedReceipt.status === "pending_review" &&
+      String(savedReceipt.receipt_chat_id) === receiptChatId &&
+      String(savedReceipt.receipt_message_id) === String(receiptMessageId);
+
+    if (isSameReceipt) {
+      await notifyOwnerAboutReceipt(pool, token, requestId, config);
+
+      // پس از موفقیت اعلان مالک، state را پیش از پیام تأیید کاربر پاک می‌کنیم
+      // تا شکست پیام تأیید باعث ارسال دوباره اعلان مالک در retry نشود.
+      await clearState(pool, userId);
+
+      await sendMessage(
+        token,
+        userId,
+        "📨 رسید شما قبلاً ثبت شده است. اعلان آن برای مالک دوباره بررسی و ارسال شد.",
+        mainMenu(await getUserPurchaseState(pool, userId))
+      );
+      return;
+    }
+
     await clearState(pool, userId);
 
     return sendMessage(
@@ -2887,6 +3075,15 @@ async function handleReceipt(pool, token, config, message, state) {
     );
   }
 
+  // state فقط پس از موفقیت اعلان مالک پاک می‌شود؛ اما پیش از پیام تأیید
+  // کاربر تا شکست پیام تأیید باعث تکرار اعلان مالک در webhook retry نشود.
+  await notifyOwnerAboutReceipt(
+    pool,
+    token,
+    requestId,
+    config
+  );
+
   await clearState(pool, userId);
 
   await sendMessage(
@@ -2895,14 +3092,9 @@ async function handleReceipt(pool, token, config, message, state) {
     "📨 رسید شما دریافت شد. پس از بررسی مالک، نتیجه اطلاع داده می‌شود.",
     mainMenu(await getUserPurchaseState(pool, userId))
   );
-
-  await notifyOwnerAboutReceipt(
-    pool,
-    token,
-    requestId,
-    config
-  );
 }
+
+
 
 // ---------------------------------------------
 // پیام همگانی
@@ -2973,6 +3165,16 @@ async function handleTextState(pool, token, config, message, state) {
         : "درخواست خرید قبلی شما هنوز در حال بررسی است؛ لطفاً تا مشخص‌شدن نتیجه منتظر بمانید.";
       return sendMessage(token, userId, messageText, mainMenu(purchaseState));
     }
+  }
+
+  if (state.state === "owner_feature_suggestion_reply") {
+    if (userId !== String(config.ownerId)) return clearState(pool,userId);
+    const suggestionId=Number(state.data?.suggestionId);
+    if(!text || text.length>1000) return sendMessage(token,userId,"پاسخ باید بین ۱ تا ۱۰۰۰ نویسه باشد. دوباره بفرستید:",ownerMenu());
+    const updated=await pool.query("UPDATE feature_suggestions SET admin_note=$1,status=CASE WHEN status=$3 THEN $4 ELSE status END,updated_at=NOW() WHERE id=$2 RETURNING id",[text,suggestionId,"pending","reviewing"]);
+    await clearState(pool,userId);
+    if(!updated.rows.length) return sendMessage(token,userId,"پیشنهاد پیدا نشد.",ownerMenu());
+    return sendMessage(token,userId,"پاسخ مالک برای پیشنهاد #"+suggestionId+" ذخیره شد و در پنل سامانه دیده می‌شود.",ownerMenu());
   }
 
   if (state.state === "owner_report_reply") {
@@ -3340,6 +3542,17 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
   const code = normalizeDigits(rawText).trim();
   if (!/^\d{6}$/.test(code)) return false;
 
+  // کد اتصال یک‌بارمصرف است و نباید در گروه یا گفت‌وگوی عمومی ارسال شود.
+  // در غیر این صورت اعضای گروه می‌توانند کد را ببینند و به‌جای صاحب حساب استفاده کنند.
+  if (message?.chat?.type !== "private") {
+    await sendMessage(
+      token,
+      message?.chat?.id,
+      "🔒 برای امنیت حساب، کد اتصال را فقط در گفت‌وگوی خصوصی خود با ربات بله ارسال کنید."
+    );
+    return true;
+  }
+
   const codeHash = crypto.createHash("sha256").update(code).digest("hex");
   const client = await pool.connect();
   let linkedAccount = null;
@@ -3377,12 +3590,12 @@ async function handleAccountLinkCode(pool, token, message, rawText, expectedRole
     let accountCheck;
     if (linkCode.role === "admin") {
       accountCheck = await client.query(
-        "SELECT id FROM admins WHERE id = $1",
-        [linkCode.user_id]
+        "SELECT id FROM admins WHERE id = $1 AND id = $2",
+        [linkCode.user_id, linkCode.school_id]
       );
     } else {
       accountCheck = await client.query(
-        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2",
+        "SELECT id FROM teachers WHERE id = $1 AND admin_id = $2 AND COALESCE(is_active, TRUE)=TRUE",
         [linkCode.user_id, linkCode.school_id]
       );
     }
@@ -3578,7 +3791,7 @@ async function handleMessage(pool, config, update, message) {
         // مسیر خرید و تمدید اشتراک قبلی بدون تغییر باقی می‌ماند.
       } else {
         const linkedActor = await getActiveBaleActor(pool, userId, linkedActors);
-        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
+        if (DAILY_MENU_BUTTONS.has(text) || /^\/daily_done_\d+$/.test(text) || /^\/daily_read_\d+$/.test(text) || /^\/(?:disableteacher|enableteacher)_\d+$/.test(text) || existingState?.state?.startsWith("daily_")) {
           try {
             return await handleDailyAssistantMenu(pool, config.token, userId, linkedActor, text, message, existingState);
           } catch (error) {
@@ -3691,6 +3904,8 @@ async function handleMessage(pool, config, update, message) {
       text.startsWith("/reply_") ||
       text.startsWith("/review_") ||
       text.startsWith("/resolve_") ||
+      text.startsWith("/suggestion_") ||
+      text === "/suggestions" ||
       text === "/reports" ||
       text === "/schools" ||
       text === "/users" ||
@@ -3699,7 +3914,9 @@ async function handleMessage(pool, config, update, message) {
       text === "/deleteadmin" ||
       text === "/settings" ||
       text === "/broadcast" ||
-      text === "/testinvoice"
+      text === "/testinvoice" ||
+      text === "/webhook_failed" ||
+      text.startsWith("/webhook_retry_")
     ) {
       return handleOwnerCommand(
         pool,
@@ -3717,6 +3934,8 @@ async function handleMessage(pool, config, update, message) {
       text === BUTTONS.RENEWALS ||
       text === BUTTONS.DELETE_ADMIN ||
       text === BUTTONS.OWNER_REPORTS ||
+      text === BUTTONS.FEATURE_SUGGESTIONS ||
+      text === BUTTONS.WEBHOOK_FAILED ||
       text === BUTTONS.SETTINGS ||
       text === BUTTONS.BROADCAST ||
       text === BUTTONS.MANAGER_PANEL ||
@@ -3907,10 +4126,165 @@ export function createBaleRouter({ ownerSecret, pool }) {
     throw new Error("OWNER_SECRET تنظیم نشده است.");
   }
 
-  const config = getConfig();
   const router = express.Router();
 
+  let config;
+  try {
+    config = getConfig();
+  } catch (error) {
+    // بله یک اتصال اختیاری است؛ نبود تنظیمات آن نباید اجرای وب‌اپ مدرسه را متوقف کند.
+    console.warn("[Bale] Integration disabled:", error.message);
+
+    const unavailable = (_req, res) => res.status(503).json({
+      ok: false,
+      connected: false,
+      error: "اتصال ربات بله در حال حاضر پیکربندی نشده است. سرویس اصلی مدرسه فعال می‌ماند."
+    });
+
+    router.all("/api/owner/bale/status", unavailable);
+    router.all("/api/owner/bale/connect", unavailable);
+    router.all("/api/owner/bale/disconnect", unavailable);
+    router.all("/api/bale/webhook/:secret", unavailable);
+
+    return router;
+  }
+
   const dbReady = createTables(pool);
+
+  let webhookQueueRunning = false;
+
+  async function processWebhookUpdate(update) {
+    if (update.message) {
+      await handleMessage(pool, config, update, update.message);
+      return;
+    }
+
+    if (update.channel_post) {
+      await handleChannelPost(config, update.channel_post);
+      return;
+    }
+
+    if (update.callback_query) {
+      if (update.callback_query.data === MEMBERSHIP_CALLBACK) {
+        await handleMembershipCallback(pool, config, update.callback_query);
+      } else {
+        await handleGeneralCallback(pool, config, update.callback_query);
+      }
+    }
+  }
+
+  async function processNextWebhookUpdate() {
+    await dbReady;
+
+    await pool.query(`
+      UPDATE bale_webhook_updates
+         SET status = 'pending',
+             locked_at = NULL,
+             next_attempt_at = NOW(),
+             updated_at = NOW()
+       WHERE status = 'processing'
+         AND locked_at < NOW() - INTERVAL '3 minutes'
+    `);
+
+    const claimed = await pool.query(`
+      WITH candidate AS (
+        SELECT update_id
+          FROM bale_webhook_updates
+         WHERE status = 'pending'
+           AND next_attempt_at <= NOW()
+         ORDER BY received_at ASC
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+      )
+      UPDATE bale_webhook_updates AS queued
+         SET status = 'processing',
+             attempts = queued.attempts + 1,
+             locked_at = NOW(),
+             updated_at = NOW()
+        FROM candidate
+       WHERE queued.update_id = candidate.update_id
+      RETURNING queued.update_id, queued.payload, queued.attempts
+    `);
+
+    if (!claimed.rows.length) return false;
+
+    const item = claimed.rows[0];
+    const heartbeat = setInterval(() => {
+      pool.query(
+        `UPDATE bale_webhook_updates
+            SET locked_at = NOW(), updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [item.update_id]
+      ).catch(error => {
+        console.error("Bale webhook lease refresh failed:", error?.message || error);
+      });
+    }, 30_000);
+    heartbeat.unref?.();
+
+    try {
+      await processWebhookUpdate(item.payload || {});
+
+      await pool.query(
+        `UPDATE bale_webhook_updates
+            SET status = 'completed',
+                processed_at = NOW(),
+                locked_at = NULL,
+                last_error = NULL,
+                updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [item.update_id]
+      );
+    } catch (error) {
+      const attempts = Number(item.attempts || 1);
+      const terminal = attempts >= 10;
+      const delaySeconds = Math.min(900, 15 * (2 ** Math.max(0, attempts - 1)));
+
+      await pool.query(
+        `UPDATE bale_webhook_updates
+            SET status = $2,
+                next_attempt_at = CASE
+                  WHEN $2 = 'pending' THEN NOW() + ($3 * INTERVAL '1 second')
+                  ELSE next_attempt_at
+                END,
+                locked_at = NULL,
+                last_error = LEFT($4, 2000),
+                updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [
+          item.update_id,
+          terminal ? 'failed' : 'pending',
+          delaySeconds,
+          String(error?.stack || error?.message || error)
+        ]
+      );
+
+      console.error("Bale webhook update processing failed:", {
+        updateId: String(item.update_id),
+        attempt: attempts,
+        terminal,
+        message: error?.message || String(error)
+      });
+    } finally {
+      clearInterval(heartbeat);
+    }
+
+    return true;
+  }
+
+  async function drainWebhookQueue() {
+    if (webhookQueueRunning) return;
+    webhookQueueRunning = true;
+
+    try {
+      while (await processNextWebhookUpdate()) {
+        // صف تا وقتی Update آماده وجود دارد تخلیه می‌شود.
+      }
+    } catch (error) {
+      console.error("Bale webhook queue error:", error?.message || error);
+    } finally {
+      webhookQueueRunning = false;
+    }
+  }
 
   router.post("/api/owner/bale/status", async (req, res) => {
     try {
@@ -4008,52 +4382,54 @@ export function createBaleRouter({ ownerSecret, pool }) {
       return res.status(403).json({ ok: false });
     }
 
-    // پاسخ سریع به وب‌هوک
-    res.status(200).json({ ok: true });
+    const update = req.body || {};
+    const updateId = Number(update.update_id);
+
+    if (!Number.isSafeInteger(updateId) || updateId < 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "شناسه Update بله نامعتبر است."
+      });
+    }
 
     try {
       await dbReady;
 
-      const update = req.body || {};
-
-      if (update.message) {
-        await handleMessage(
-          pool,
-          config,
-          update,
-          update.message
-        );
-
-        return;
-      }
-
-      if (update.channel_post) {
-        await handleChannelPost(
-          config,
-          update.channel_post
-        );
-
-        return;
-      }
-
-      // پردازش دکمه‌های شیشه‌ای عضویت، امکانات بیشتر و ثبت گزارش
-      if (update.callback_query) {
-        if (update.callback_query.data === MEMBERSHIP_CALLBACK) {
-          await handleMembershipCallback(pool, config, update.callback_query);
-        } else {
-          await handleGeneralCallback(pool, config, update.callback_query);
-        }
-        return;
-      }
-    } catch (error) {
-      console.error(
-        "Bale webhook processing error:",
-        error
+      await pool.query(
+        `INSERT INTO bale_webhook_updates (update_id, payload)
+         VALUES ($1, $2::jsonb)
+         ON CONFLICT (update_id) DO NOTHING`,
+        [updateId, JSON.stringify(update)]
       );
+
+      res.status(200).json({ ok: true });
+
+      drainWebhookQueue().catch(error => {
+        console.error("Bale webhook queue trigger error:", error?.message || error);
+      });
+    } catch (error) {
+      console.error("Bale webhook persistence error:", {
+        updateId: String(updateId),
+        message: error?.message || String(error)
+      });
+
+      if (!res.headersSent) {
+        res.status(503).json({
+          ok: false,
+          error: "ذخیره پیام دریافتی موقتاً ناموفق بود."
+        });
+      }
     }
   });
 
-  dbReady.catch(error => {
+  const webhookQueueTimer = setInterval(() => {
+    drainWebhookQueue().catch(error => {
+      console.error("Bale webhook queue timer error:", error?.message || error);
+    });
+  }, 5000);
+  webhookQueueTimer.unref?.();
+
+  dbReady.then(() => drainWebhookQueue()).catch(error => {
     console.error(
       "Bale database initialization error:",
       error
@@ -4067,6 +4443,21 @@ export function createBaleRouter({ ownerSecret, pool }) {
 export async function sendBaleNotification(chatId, text) {
   const config = getConfig();
   return sendMessage(config.token, String(chatId), String(text));
+}
+
+export async function notifyOwnerAboutFeatureSuggestion(pool, suggestion) {
+  try {
+    const config=getConfig();
+    const school=await pool.query("SELECT school_name FROM admins WHERE id=$1",[String(suggestion.schoolId)]);
+    const schoolName=school.rows[0]?.school_name || "نامشخص";
+    const roleLabel=({admin:"مدیر",teacher:"معلم",student:"دانش‌آموز"})[suggestion.role] || "کاربر";
+    const message="🆕 پیشنهاد قابلیت جدید ثبت شد\n\nشناسه: #"+suggestion.id+"\nمدرسه: "+String(schoolName).slice(0,100)+" (شناسه "+suggestion.schoolId+")\nثبت‌کننده: "+roleLabel+"\nعنوان: "+String(suggestion.title||"").slice(0,120)+"\nدسته: "+String(suggestion.category||"general")+"\n\nبرای مشاهده: /suggestion_"+suggestion.id+"\nفهرست همه پیشنهادها: /suggestions";
+    await sendMessage(config.token,String(config.ownerId),message,ownerMenu());
+    return true;
+  } catch(error) {
+    console.error("Owner feature suggestion notification failed:",error?.message||error);
+    return false;
+  }
 }
 
 export async function resolveBaleChatId(pool, { userId, schoolId, role }) {
