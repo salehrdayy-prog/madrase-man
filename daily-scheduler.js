@@ -195,7 +195,7 @@ export function startDailyScheduler({
         role: user.role,
         type,
         date: local.date,
-        timezone
+        timezone: timeZone
       });
 
       if (message) {
