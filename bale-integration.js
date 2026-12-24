@@ -3987,6 +3987,17 @@ export function createBaleRouter({ ownerSecret, pool }) {
     if (!claimed.rows.length) return false;
 
     const item = claimed.rows[0];
+    const heartbeat = setInterval(() => {
+      pool.query(
+        `UPDATE bale_webhook_updates
+            SET locked_at = NOW(), updated_at = NOW()
+          WHERE update_id = $1 AND status = 'processing'`,
+        [item.update_id]
+      ).catch(error => {
+        console.error("Bale webhook lease refresh failed:", error?.message || error);
+      });
+    }, 30_000);
+    heartbeat.unref?.();
 
     try {
       await processWebhookUpdate(item.payload || {});
@@ -4031,6 +4042,8 @@ export function createBaleRouter({ ownerSecret, pool }) {
         terminal,
         message: error?.message || String(error)
       });
+    } finally {
+      clearInterval(heartbeat);
     }
 
     return true;
