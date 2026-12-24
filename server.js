@@ -413,12 +413,22 @@ app.put("/api/admin/feature-suggestions/:id", authMiddleware("admin"), checkAdmi
 function dailyAssistantAuth(req, res, next) {
   return authMiddleware()(req, res, async () => {
     try {
-      // تکمیل schoolId برای توکن‌های قدیمی صادرشده پیش از افزودن این فیلد
-      if (!req.user.schoolId && req.user.role === "admin") {
+      // schoolId همیشه از پایگاه داده/شناسه مدیر جاری تعیین می‌شود تا توکن قدیمی
+      // نتواند پس از جابه‌جایی حساب معلم، دسترسی مدرسه قبلی را حفظ کند.
+      if (req.user?.role === "admin") {
         req.user.schoolId = String(req.user.id);
-      } else if (!req.user.schoolId && req.user.role === "teacher") {
-        const school = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [req.user.id]);
-        if (school.rows[0]?.admin_id) req.user.schoolId = String(school.rows[0].admin_id);
+      } else if (req.user?.role === "teacher") {
+        const teacher = await pool.query(
+          "SELECT admin_id, COALESCE(is_active, TRUE) AS is_active FROM teachers WHERE id=$1",
+          [req.user.id]
+        );
+        if (!teacher.rows.length || !teacher.rows[0].admin_id) {
+          return res.status(401).json({ success: false, message: "حساب معلم معتبر نیست یا به مدرسه‌ای متصل نیست." });
+        }
+        if (!teacher.rows[0].is_active) {
+          return res.status(403).json({ success: false, message: "حساب معلم توسط مدیر مدرسه غیرفعال شده است." });
+        }
+        req.user.schoolId = String(teacher.rows[0].admin_id);
       }
     } catch (error) {
       console.error("Daily assistant school lookup error:", error);
@@ -515,6 +525,107 @@ app.post("/api/bale/link-code", dailyAssistantAuth, async (req, res) => {
   } catch (error) {
     console.error("Standalone Bale link code error:", error);
     return res.status(500).json({ success: false, message: "ساخت کد اتصال انجام نشد." });
+  }
+});
+
+// وضعیت اتصال حساب جاری به ربات بله
+app.get("/api/bale/link-status", dailyAssistantAuth, async (req, res) => {
+  try {
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    if (!["admin", "teacher"].includes(role)) {
+      return res.status(403).json({ success: false, message: "نقش حساب برای اتصال بله معتبر نیست." });
+    }
+
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await pool.query("SELECT admin_id FROM teachers WHERE id=$1", [userId]);
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+    if (!schoolId) return res.status(400).json({ success: false, message: "اطلاعات مدرسه حساب کامل نیست." });
+
+    const result = await pool.query(
+      `SELECT linked_at FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+        LIMIT 1`,
+      [schoolId, userId, role]
+    );
+    return res.json({
+      success: true,
+      linked: result.rows.length > 0,
+      linkedAt: result.rows[0]?.linked_at || null
+    });
+  } catch (error) {
+    console.error("Bale link status error:", error);
+    return res.status(500).json({ success: false, message: "دریافت وضعیت اتصال انجام نشد." });
+  }
+});
+
+// قطع اتصال فقط برای حساب احراز هویت‌شده؛ سوابق، تنظیمات و اعلان‌های ارسال‌شده حفظ می‌شوند.
+app.delete("/api/bale/link", dailyAssistantAuth, async (req, res) => {
+  let client = null;
+  try {
+    client = await pool.connect();
+    const userId = String(req.user.id);
+    const role = String(req.user.role);
+    if (!["admin", "teacher"].includes(role)) {
+      return res.status(403).json({ success: false, message: "نقش حساب برای قطع اتصال معتبر نیست." });
+    }
+
+    let schoolId = req.user.schoolId ? String(req.user.schoolId) : "";
+    if (!schoolId && role === "admin") schoolId = userId;
+    if (!schoolId && role === "teacher") {
+      const teacherSchool = await client.query("SELECT admin_id FROM teachers WHERE id=$1", [userId]);
+      schoolId = teacherSchool.rows[0]?.admin_id ? String(teacherSchool.rows[0].admin_id) : "";
+    }
+    if (!schoolId) return res.status(400).json({ success: false, message: "اطلاعات مدرسه حساب کامل نیست." });
+
+    await client.query("BEGIN");
+    const linked = await client.query(
+      `SELECT bale_user_id FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+        FOR UPDATE`,
+      [schoolId, userId, role]
+    );
+    if (!linked.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "این حساب به ربات بله متصل نیست." });
+    }
+
+    const baleUserId = String(linked.rows[0].bale_user_id);
+    await client.query(
+      `DELETE FROM bale_account_links
+        WHERE school_id=$1 AND user_id=$2 AND role=$3`,
+      [schoolId, userId, role]
+    );
+    await client.query(
+      `DELETE FROM bale_user_active_roles
+        WHERE bale_user_id=$1 AND school_id=$2 AND user_id=$3 AND role=$4`,
+      [baleUserId, schoolId, userId, role]
+    );
+    await client.query(
+      `UPDATE bale_notifications SET status='cancelled', processing_at=NULL
+        WHERE school_id=$1 AND user_id=$2 AND role=$3
+          AND (status='pending' OR (status='failed' AND processing_at IS NOT NULL))`,
+      [schoolId, userId, role]
+    );
+    await client.query(
+      `UPDATE bale_account_link_codes SET consumed_at=NOW()
+        WHERE school_id=$1 AND user_id=$2 AND role=$3 AND consumed_at IS NULL`,
+      [schoolId, userId, role]
+    );
+    await client.query("COMMIT");
+    return res.json({
+      success: true,
+      message: "اتصال این حساب قطع شد. سوابق و تنظیمات دستیار روزانه حفظ شده‌اند."
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("Bale unlink error:", error);
+    return res.status(500).json({ success: false, message: "قطع اتصال حساب انجام نشد." });
+  } finally {
+    client?.release();
   }
 });
 
