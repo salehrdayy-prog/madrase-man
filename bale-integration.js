@@ -1470,6 +1470,15 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
     return false;
   }
 
+  // وضعیت دریافت رسید را پیش از ارسال فاکتور ثبت می‌کنیم تا اگر فرایند
+  // بلافاصله پس از ارسال فاکتور متوقف شد، کاربر همچنان بتواند رسید را بفرستد.
+  await setState(
+    pool,
+    userId,
+    "waiting_receipt",
+    { requestId }
+  );
+
   try {
     console.log("Forwarding invoice to manager:", {
       userId: String(userId),
@@ -1484,35 +1493,36 @@ async function sendInvoiceToUser(pool, token, userId, requestId) {
       String(template.chat_id),
       template.message_id
     );
-
-    await setState(
-      pool,
-      userId,
-      "waiting_receipt",
-      { requestId }
-    );
-
-    await sendMessage(
-      token,
-      userId,
-      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\n\n` +
-      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
-    );
-
-    console.log("Invoice forwarded successfully:", requestId);
-
-    return true;
   } catch (error) {
     console.error("Invoice forwarding failed:", error);
 
+    await clearState(pool, userId).catch(clearError => {
+      console.error("Failed to clear receipt state after invoice forwarding failure:", clearError?.message || clearError);
+    });
+
     await sendMessage(
       token,
       userId,
-      `ارسال فاکتور با خطا مواجه شد.\n${error.message}`
+      `ارسال فاکتور با خطا مواجه شد.\\n${error.message}`
     );
 
     return false;
   }
+
+  // شکست پیام توضیحی نباید فاکتوری را که با موفقیت ارسال شده، ناموفق جلوه دهد.
+  try {
+    await sendMessage(
+      token,
+      userId,
+      `فاکتور اشتراک به مبلغ ${PRICE_TOMAN.toLocaleString("en-US")} تومان ارسال شد.\\n\\n` +
+      "پس از پرداخت، تصویر یا فایل رسید را همین‌جا ارسال کنید."
+    );
+  } catch (error) {
+    console.error("Invoice delivery confirmation message failed:", error?.message || error);
+  }
+
+  console.log("Invoice forwarded successfully:", requestId);
+  return true;
 }
 
 async function sendTestInvoice(pool, token, ownerId) {
