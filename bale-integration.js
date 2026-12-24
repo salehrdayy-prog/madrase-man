@@ -1610,7 +1610,35 @@ async function createPaymentRequest(pool, token, userId, details) {
     client.release();
   }
 
-  return sendInvoiceToUser(pool, token, userId, requestId);
+  const invoiceSent = await sendInvoiceToUser(pool, token, userId, requestId);
+
+  if (!invoiceSent) {
+    // فاکتوری که ارسال نشده نباید درخواست را برای همیشه در وضعیت انتظار نگه دارد.
+    // وضعیت cancelled از شمارش درخواست‌های در انتظار خرید/تمدید خارج است.
+    await pool.query(
+      `UPDATE bale_payment_requests
+          SET status = 'cancelled',
+              updated_at = NOW()
+        WHERE id = $1
+          AND status = 'awaiting_receipt'`,
+      [requestId]
+    );
+
+    await clearState(pool, userId).catch(error => {
+      console.error("Failed to clear receipt state after invoice delivery failure:", error?.message || error);
+    });
+
+    await sendMessage(
+      token,
+      userId,
+      "⚠️ فاکتور ارسال نشد و درخواست قبلی لغو شد. هیچ پرداخت یا اشتراکی ثبت نشده است. لطفاً پس از آماده‌شدن فاکتور دوباره اقدام کنید.",
+      mainMenu(await getUserPurchaseState(pool, userId))
+    );
+
+    return false;
+  }
+
+  return true;
 }
 
 async function notifyOwnerAboutReceipt(pool, token, requestId, config) {
