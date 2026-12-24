@@ -2859,7 +2859,7 @@ async function handleReceipt(pool, token, config, message, state) {
       : "text";
 
   const result = await pool.query(
-    \`UPDATE bale_payment_requests
+    `UPDATE bale_payment_requests
      SET status = 'pending_review',
          receipt_chat_id = $2,
          receipt_message_id = $3,
@@ -2868,7 +2868,7 @@ async function handleReceipt(pool, token, config, message, state) {
      WHERE id = $1
        AND bale_user_id = $5
        AND status = 'awaiting_receipt'
-     RETURNING id\`,
+     RETURNING id`,
     [
       requestId,
       receiptChatId,
@@ -2882,9 +2882,9 @@ async function handleReceipt(pool, token, config, message, state) {
     // اگر Update قبلی پس از ثبت رسید و پیش از اعلان مالک متوقف شده باشد،
     // همان پیام رسید را می‌توان دوباره پردازش کرد؛ رسید دیگری جایگزین نمی‌شود.
     const existing = await pool.query(
-      \`SELECT status, receipt_chat_id, receipt_message_id
+      `SELECT status, receipt_chat_id, receipt_message_id
          FROM bale_payment_requests
-        WHERE id = $1 AND bale_user_id = $2\`,
+        WHERE id = $1 AND bale_user_id = $2`,
       [requestId, userId]
     );
 
