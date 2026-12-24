@@ -238,6 +238,9 @@ const initDB = async () => {
       );
     `);
 
+    await pool.query("CREATE TABLE IF NOT EXISTS feature_suggestions (id BIGSERIAL PRIMARY KEY, school_id BIGINT NOT NULL REFERENCES admins(id) ON DELETE CASCADE, user_id TEXT NOT NULL, user_role VARCHAR(20) NOT NULL CHECK (user_role IN ('admin','teacher','student')), category VARCHAR(40) NOT NULL DEFAULT 'general', title VARCHAR(120) NOT NULL, description TEXT NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','reviewing','accepted','rejected')), admin_note VARCHAR(1000), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    await pool.query("CREATE INDEX IF NOT EXISTS idx_feature_suggestions_school_created ON feature_suggestions(school_id, created_at DESC)");
+    await pool.query("CREATE INDEX IF NOT EXISTS idx_feature_suggestions_owner_created ON feature_suggestions(school_id, user_role, user_id, created_at DESC)");
     console.log("✅ Tables & Migrations ready");
   } catch (e) {
     console.error("❌ Error in initDB:", e);
@@ -330,6 +333,76 @@ function authMiddleware(requiredRole) {
     next();
   };
 }
+
+// پیشنهاد قابلیت جدید توسط اعضای مدرسه
+async function resolveSuggestionSchoolId(user) {
+  const role = String(user?.role || "");
+  const userId = String(user?.id ?? "");
+  if (!userId || !["admin", "teacher", "student"].includes(role)) return null;
+  if (user.schoolId && /^\d+$/.test(String(user.schoolId))) return String(user.schoolId);
+  if (role === "admin") return userId;
+  if (role === "teacher") {
+    const result = await pool.query("SELECT admin_id FROM teachers WHERE id = $1 AND COALESCE(is_active, TRUE) = TRUE", [userId]);
+    return result.rows[0]?.admin_id ? String(result.rows[0].admin_id) : null;
+  }
+  const account = await pool.query("SELECT admin_id FROM student_accounts WHERE id = $1", [userId]);
+  if (account.rows[0]?.admin_id) return String(account.rows[0].admin_id);
+  const legacy = await pool.query("SELECT t.admin_id FROM students s JOIN classes c ON c.id = s.class_id JOIN teachers t ON t.id = c.teacher_id WHERE s.id = $1 LIMIT 1", [userId]);
+  return legacy.rows[0]?.admin_id ? String(legacy.rows[0].admin_id) : null;
+}
+
+app.post("/api/feature-suggestions", authMiddleware(), async (req, res) => {
+  try {
+    const role = String(req.user?.role || "");
+    if (!["admin", "teacher", "student"].includes(role)) return res.status(403).json({ ok: false, error: "نقش شما مجاز به ثبت پیشنهاد نیست." });
+    const title = String(req.body?.title ?? "").trim();
+    const description = String(req.body?.description ?? "").trim();
+    const categories = ["general", "education", "reports", "assistant", "security", "interface", "other"];
+    const category = categories.includes(String(req.body?.category || "")) ? String(req.body.category) : "general";
+    if (title.length < 4 || title.length > 120) return res.status(400).json({ ok: false, error: "عنوان باید بین ۴ تا ۱۲۰ نویسه باشد." });
+    if (description.length < 10 || description.length > 3000) return res.status(400).json({ ok: false, error: "توضیحات باید بین ۱۰ تا ۳۰۰۰ نویسه باشد." });
+    const schoolId = await resolveSuggestionSchoolId(req.user);
+    if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
+    const result = await pool.query("INSERT INTO feature_suggestions (school_id,user_id,user_role,category,title,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,category,title,description,status,admin_note,created_at,updated_at", [schoolId, String(req.user.id), role, category, title, description]);
+    return res.status(201).json({ ok: true, suggestion: result.rows[0] });
+  } catch (error) {
+    console.error("Create feature suggestion error:", error);
+    return res.status(500).json({ ok: false, error: "ثبت پیشنهاد انجام نشد." });
+  }
+});
+
+app.get("/api/feature-suggestions", authMiddleware(), async (req, res) => {
+  try {
+    const role = String(req.user?.role || "");
+    if (!["admin", "teacher", "student"].includes(role)) return res.status(403).json({ ok: false, error: "دسترسی ندارید." });
+    const schoolId = await resolveSuggestionSchoolId(req.user);
+    if (!schoolId) return res.status(403).json({ ok: false, error: "مدرسه مرتبط با حساب شما مشخص نیست." });
+    const result = role === "admin"
+      ? await pool.query("SELECT id,user_id,user_role,category,title,description,status,admin_note,created_at,updated_at FROM feature_suggestions WHERE school_id=$1 ORDER BY created_at DESC LIMIT 200", [schoolId])
+      : await pool.query("SELECT id,user_role,category,title,description,status,admin_note,created_at,updated_at FROM feature_suggestions WHERE school_id=$1 AND user_id=$2 AND user_role=$3 ORDER BY created_at DESC LIMIT 100", [schoolId, String(req.user.id), role]);
+    return res.json({ ok: true, suggestions: result.rows });
+  } catch (error) {
+    console.error("List feature suggestions error:", error);
+    return res.status(500).json({ ok: false, error: "دریافت پیشنهادها انجام نشد." });
+  }
+});
+
+app.put("/api/admin/feature-suggestions/:id", authMiddleware("admin"), checkAdminSubscription, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!/^\d+$/.test(id)) return res.status(400).json({ ok: false, error: "شناسه پیشنهاد نامعتبر است." });
+    const status = String(req.body?.status || "");
+    if (!["pending", "reviewing", "accepted", "rejected"].includes(status)) return res.status(400).json({ ok: false, error: "وضعیت انتخاب‌شده معتبر نیست." });
+    const note = String(req.body?.adminNote ?? "").trim();
+    if (note.length > 1000) return res.status(400).json({ ok: false, error: "پاسخ مدیر حداکثر ۱۰۰۰ نویسه است." });
+    const result = await pool.query("UPDATE feature_suggestions SET status=$1,admin_note=$2,updated_at=NOW() WHERE id=$3 AND school_id=$4 RETURNING id,user_role,category,title,description,status,admin_note,created_at,updated_at", [status, note || null, id, String(req.user.id)]);
+    if (!result.rows.length) return res.status(404).json({ ok: false, error: "پیشنهاد در مدرسه شما پیدا نشد." });
+    return res.json({ ok: true, suggestion: result.rows[0] });
+  } catch (error) {
+    console.error("Update feature suggestion error:", error);
+    return res.status(500).json({ ok: false, error: "به‌روزرسانی پیشنهاد انجام نشد." });
+  }
+});
 
 // احراز هویت دستیار روزانه: فقط مدیر و معلم با اشتراک معتبر
 function dailyAssistantAuth(req, res, next) {
