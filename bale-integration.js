@@ -2625,7 +2625,7 @@ async function showFeatureSuggestions(pool, token, ownerId) {
     "شرح: " + String(item.description || "").replace(/\s+/g," ").slice(0,160) + "\n" +
     "جزئیات: /suggestion_" + item.id + " | بررسی: /suggestion_review_" + item.id + " | پذیرش: /suggestion_accept_" + item.id + " | رد: /suggestion_reject_" + item.id + " | پاسخ: /suggestion_reply_" + item.id
   );
-  return sendMessage(token, ownerId, "💡 پیشنهادهای قابلیت (آخرین " + result.rows.length + " مورد)\n\n" + (lines.join("\n\n──────────\n\n") || "هنوز پیشنهادی ثبت نشده است."), ownerMenu());
+  return sendMessage(token, ownerId, "💡 پیشنهادهای قابلیت (آخرین " + result.rows.length + " مورد)\n\n" + (lines.join("\n\n──────────\n\n") || "هنوز پیشنهادی ثبت نشده است.") + "\n\n🌐 سایت مستقل پیشنهادها:\nhttps://salehrdayy-prog.github.io/madrase-man/feature-suggestions/", { inline_keyboard: [[{ text: "🌐 باز کردن سایت پیشنهادات", url: "https://salehrdayy-prog.github.io/madrase-man/feature-suggestions/" }]] });
 }
 async function showFeatureSuggestionDetail(pool, token, ownerId, id) {
   const result = await pool.query("SELECT fs.id,fs.school_id,a.school_name,fs.user_role,fs.category,fs.title,fs.description,fs.status,fs.admin_note,fs.created_at FROM feature_suggestions fs JOIN admins a ON a.id=fs.school_id WHERE fs.id=$1 LIMIT 1",[id]);
